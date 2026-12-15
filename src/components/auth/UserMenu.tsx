@@ -22,7 +22,7 @@ export function UserMenu() {
   if (!isSupabaseConfigured) {
     return (
       <span
-        className="rounded bg-[#1e222d] px-2 py-1 text-xs text-[#787b86]"
+        className="rounded bg-[var(--hover)] px-2 py-1 text-xs text-[var(--muted)]"
         title="Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
       >
         Supabase not connected
@@ -34,7 +34,7 @@ export function UserMenu() {
     return (
       <Link
         href="/login"
-        className="rounded bg-[#2962ff] px-3 py-1 text-sm font-medium text-white hover:bg-[#1e53e5]"
+        className="rounded bg-[var(--accent)] px-3 py-1 text-sm font-medium text-white hover:opacity-90"
       >
         Sign in
       </Link>
@@ -43,10 +43,10 @@ export function UserMenu() {
 
   return (
     <div className="flex items-center gap-3 text-sm">
-      <span className="text-[#b2b5be]">{user.email}</span>
+      <span className="text-[var(--muted)]">{user.email}</span>
       <button
         onClick={() => createClient().auth.signOut()}
-        className="rounded px-2 py-1 text-[#787b86] hover:bg-[#1e222d] hover:text-white"
+        className="rounded px-2 py-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
       >
         Sign out
       </button>

@@ -1,0 +1,97 @@
+"use client";
+
+import { ColorInput, Select } from "@/components/ui/controls";
+import { TOOLS, type DrawStyle, type Drawing, type LineStyleName } from "@/lib/drawings";
+
+type Props = {
+  drawing: Drawing;
+  onChange: (patch: Partial<Drawing>) => void;
+  onDelete: () => void;
+};
+
+const WIDTHS = [1, 2, 3, 4].map((w) => ({ value: w as DrawStyle["width"], label: `${w}px` }));
+const LINE_STYLES: { value: LineStyleName; label: string }[] = [
+  { value: "solid", label: "━ Solid" },
+  { value: "dashed", label: "╍ Dashed" },
+  { value: "dotted", label: "┅ Dotted" },
+];
+const FONT_SIZES = [10, 12, 14, 16, 20, 24, 28, 36].map((s) => ({ value: s, label: `${s}` }));
+
+/** Floating style bar for the selected drawing (like TradingView's). */
+export function DrawingToolbar({ drawing, onChange, onDelete }: Props) {
+  const s = drawing.style;
+  const style = (patch: Partial<DrawStyle>) => onChange({ style: { ...s, ...patch } });
+  const tool = drawing.tool;
+  const hasFill = tool === "rect" || tool === "fib" || tool === "measure";
+  const hasLine = tool !== "text";
+
+  return (
+    <div
+      className="absolute left-1/2 top-9 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1.5 text-xs shadow-xl"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <span className="px-1 text-[var(--muted)]">{TOOLS.find((t) => t.id === tool)?.label}</span>
+
+      <ColorInput title={tool === "text" ? "Text color" : "Line color"} value={s.color} onChange={(color) => style({ color })} />
+
+      {hasLine && (
+        <>
+          <Select title="Line width" value={s.width} options={WIDTHS} onChange={(width) => style({ width })} />
+          <Select title="Line style" value={s.lineStyle} options={LINE_STYLES} onChange={(lineStyle) => style({ lineStyle })} />
+        </>
+      )}
+
+      {hasFill && (
+        <>
+          {tool !== "measure" && (
+            <ColorInput title="Fill color" value={s.fillColor} onChange={(fillColor) => style({ fillColor })} />
+          )}
+          <label className="flex items-center gap-1 text-[var(--muted)]" title="Fill opacity">
+            Fill
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(s.fillOpacity * 100)}
+              onChange={(e) => style({ fillOpacity: Number(e.target.value) / 100 })}
+              className="w-16 accent-[var(--accent)]"
+            />
+          </label>
+        </>
+      )}
+
+      {(tool === "hline" || tool === "fib") && (
+        <label className="flex cursor-pointer items-center gap-1 text-[var(--muted)]">
+          <input
+            type="checkbox"
+            checked={s.showLabels}
+            onChange={(e) => style({ showLabels: e.target.checked })}
+            className="accent-[var(--accent)]"
+          />
+          Prices
+        </label>
+      )}
+
+      {tool === "text" && (
+        <>
+          <input
+            autoFocus
+            value={drawing.text ?? ""}
+            onChange={(e) => onChange({ text: e.target.value })}
+            placeholder="Text"
+            className="h-8 w-40 rounded border border-[var(--border)] bg-transparent px-2 text-sm outline-none focus:border-[var(--accent)]"
+          />
+          <Select title="Font size" value={s.fontSize} options={FONT_SIZES} onChange={(fontSize) => style({ fontSize })} />
+        </>
+      )}
+
+      <button
+        title="Delete (Del)"
+        onClick={onDelete}
+        className="ml-1 flex h-8 w-8 items-center justify-center rounded text-base text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[#f23645]"
+      >
+        🗑
+      </button>
+    </div>
+  );
+}

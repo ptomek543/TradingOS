@@ -11,122 +11,208 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { binance } from "@/lib/market/binance";
-import type { Candle, Interval } from "@/lib/market/types";
-
-const UP = "#26a69a";
-const DOWN = "#ef5350";
+import type { DrawStyle, DrawTool, Drawing } from "@/lib/drawings";
+import type { CandleFeed, ChartLink, FeedNotice } from "@/lib/market/feed";
+import { INTERVAL_SECONDS, secondsOf, type Candle } from "@/lib/market/types";
+import type { Theme } from "@/lib/settings";
+import { DrawingLayer } from "./DrawingLayer";
+import { DrawingToolbar } from "./DrawingToolbar";
+import { chartOptions, initialRange, rangesEqual } from "./chartShared";
 
 type Props = {
-  symbol: string;
-  interval: Interval;
-  onLastPrice?: (c: Candle) => void;
+  feed: CandleFeed;
+  link: ChartLink;
+  sync: boolean;
+  notice: FeedNotice;
+  theme: Theme;
+  drawings: Drawing[];
+  onDrawingsChange: (drawings: Drawing[]) => void;
+  tool: DrawTool | null;
+  toolStyle: DrawStyle | null;
+  stayInDrawingMode: boolean;
+  onToolDone: () => void;
+  /** A drawing was restyled: remember it as that tool's default. */
+  onToolStyleChange: (tool: DrawTool, style: DrawStyle) => void;
+  onLastPrice?: (c: Candle | null) => void;
 };
 
-export function PriceChart({ symbol, interval, onLastPrice }: Props) {
+export function PriceChart(props: Props) {
+  const { feed, link, sync, notice, theme, drawings, tool, toolStyle, stayInDrawingMode } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const onLastPriceRef = useRef(onLastPrice);
-  const [error, setError] = useState<string | null>(null);
+  const layerRef = useRef<DrawingLayer | null>(null);
+  const themeRef = useRef(theme);
+  const syncRef = useRef(sync);
+  const propsRef = useRef(props);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
-    onLastPriceRef.current = onLastPrice;
-  }, [onLastPrice]);
+    propsRef.current = props;
+    syncRef.current = sync;
+  });
 
-  // Create the chart once.
+  // Create the chart once and wire it to the feed and the split-screen link.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const chart = createChart(el, {
       autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: "#0b0e14" },
-        textColor: "#b2b5be",
-        fontSize: 12,
-      },
-      grid: {
-        vertLines: { color: "#1b1f2a" },
-        horzLines: { color: "#1b1f2a" },
-      },
+      layout: { background: { type: ColorType.Solid }, fontSize: 12 },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#2a2e39" },
-      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false },
+      timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5 },
     });
-
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: UP,
-      downColor: DOWN,
-      borderUpColor: UP,
-      borderDownColor: DOWN,
-      wickUpColor: UP,
-      wickDownColor: DOWN,
-    });
-
+    const candles = chart.addSeries(CandlestickSeries);
     const volume = chart.addSeries(HistogramSeries, {
       priceFormat: { type: "volume" },
       priceScaleId: "",
+      lastValueVisible: false,
+      priceLineVisible: false,
     });
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+
+    const layer = new DrawingLayer(
+      chart,
+      el,
+      () => feed.data,
+      () => INTERVAL_SECONDS[feed.interval],
+      {
+        onCommit: (ds) => propsRef.current.onDrawingsChange(ds),
+        onSelect: setSelectedId,
+        onToolDone: () => propsRef.current.onToolDone(),
+      },
+    );
+    candles.attachPrimitive(layer);
 
     chartRef.current = chart;
     candlesRef.current = candles;
     volumeRef.current = volume;
-
-    return () => {
-      chart.remove();
-      chartRef.current = null;
-      candlesRef.current = null;
-      volumeRef.current = null;
-    };
-  }, []);
-
-  // Load history and stream live bars whenever symbol/interval changes.
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
+    layerRef.current = layer;
 
     const toVolume = (c: Candle) => ({
       time: c.time as UTCTimestamp,
       value: c.volume,
-      color: c.close >= c.open ? `${UP}80` : `${DOWN}80`,
+      color: `${c.close >= c.open ? themeRef.current.upColor : themeRef.current.downColor}80`,
     });
 
-    binance
-      .getCandles(symbol, interval)
-      .then((data) => {
-        if (cancelled) return;
-        setError(null);
-        candlesRef.current?.setData(data.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
-        volumeRef.current?.setData(data.map(toVolume));
-        chartRef.current?.timeScale().fitContent();
-        const last = data.at(-1);
-        if (last) onLastPriceRef.current?.(last);
+    const stopFeed = feed.listen((e) => {
+      if (e.type === "reset") {
+        chart.applyOptions({ timeScale: { secondsVisible: secondsOf(feed.interval) !== null } });
+        candles.setData(feed.data.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+        volume.setData(feed.data.map(toVolume));
+        const range = initialRange(feed.data.length);
+        if (range) chart.timeScale().setVisibleLogicalRange(range);
+        layer.redraw();
+        propsRef.current.onLastPrice?.(feed.data.at(-1) ?? null);
+      } else {
+        for (const c of e.candles) {
+          candles.update({ ...c, time: c.time as UTCTimestamp });
+          volume.update(toVolume(c));
+        }
+        propsRef.current.onLastPrice?.(e.candles.at(-1) ?? null);
+      }
+    });
 
-        unsubscribe = binance.subscribe(symbol, interval, (c) => {
-          candlesRef.current?.update({ ...c, time: c.time as UTCTimestamp });
-          volumeRef.current?.update(toVolume(c));
-          onLastPriceRef.current?.(c);
-        });
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      });
+    // Split-screen sync: scroll/zoom and crosshair.
+    const onRange = (r: { from: number; to: number } | null) => {
+      if (r && syncRef.current) link.publishRange(r, chart);
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    const stopRange = link.onRange((r, source) => {
+      if (source === chart || !syncRef.current) return;
+      const cur = chart.timeScale().getVisibleLogicalRange();
+      if (!cur || !rangesEqual(cur, r)) chart.timeScale().setVisibleLogicalRange(r);
+    });
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.sourceEvent) return;
+      link.publishHover(typeof param.time === "number" ? param.time : null, chart);
+    });
+    const stopHover = link.onHover((time, source) => {
+      if (source === chart) return;
+      const bar = time === null ? undefined : feed.data.find((c) => c.time === time);
+      if (bar) chart.setCrosshairPosition(bar.close, bar.time as UTCTimestamp, candles);
+      else chart.clearCrosshairPosition();
+    });
 
     return () => {
-      cancelled = true;
-      unsubscribe?.();
+      stopFeed();
+      stopRange();
+      stopHover();
+      layer.destroy();
+      chart.remove();
+      chartRef.current = null;
+      candlesRef.current = null;
+      volumeRef.current = null;
+      layerRef.current = null;
     };
-  }, [symbol, interval]);
+  }, [feed, link]);
+
+  // Colors, grid and candle style.
+  useEffect(() => {
+    themeRef.current = theme;
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.applyOptions(chartOptions(theme));
+    candlesRef.current?.applyOptions({
+      upColor: theme.upColor,
+      downColor: theme.downColor,
+      borderVisible: theme.candleBorders,
+      borderUpColor: theme.upColor,
+      borderDownColor: theme.downColor,
+      wickUpColor: theme.wickUpColor,
+      wickDownColor: theme.wickDownColor,
+    });
+    volumeRef.current?.applyOptions({ visible: theme.showVolume });
+    volumeRef.current?.setData(
+      feed.data.map((c) => ({
+        time: c.time as UTCTimestamp,
+        value: c.volume,
+        color: `${c.close >= c.open ? theme.upColor : theme.downColor}80`,
+      })),
+    );
+  }, [theme, feed]);
+
+  // Drawings and the active tool.
+  useEffect(() => {
+    layerRef.current?.setDrawings(drawings);
+  }, [drawings]);
+
+  useEffect(() => {
+    layerRef.current?.setTool(tool, toolStyle);
+  }, [tool, toolStyle]);
+
+  useEffect(() => {
+    if (layerRef.current) layerRef.current.stayInDrawingMode = stayInDrawingMode;
+  }, [stayInDrawingMode]);
+
+  const selected = drawings.find((d) => d.id === selectedId) ?? null;
 
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="absolute inset-0" />
-      {error && (
-        <div className="absolute inset-x-0 top-4 mx-auto w-fit rounded bg-red-900/80 px-3 py-2 text-sm text-red-100">
-          Could not load {symbol}: {error}
+
+      {selected && (
+        <DrawingToolbar
+          drawing={selected}
+          onChange={(patch) => {
+            layerRef.current?.updateDrawing(selected.id, patch);
+            if (patch.style) props.onToolStyleChange(selected.tool, patch.style);
+          }}
+          onDelete={() => layerRef.current?.deleteDrawing(selected.id)}
+        />
+      )}
+
+      {notice && (
+        <div
+          className={`absolute inset-x-0 top-12 z-10 mx-auto w-fit max-w-md rounded px-3 py-2 text-center text-sm ${
+            notice.kind === "error"
+              ? "bg-red-900/80 text-red-100"
+              : "border border-[var(--border)] bg-[var(--panel)] text-[var(--text)]"
+          }`}
+        >
+          {notice.text}
         </div>
       )}
     </div>
