@@ -155,14 +155,18 @@ export function PriceChart(props: Props) {
     const chart = chartRef.current;
     if (!chart) return;
     chart.applyOptions(chartOptions(theme));
+    const clear = "rgba(0,0,0,0)";
     candlesRef.current?.applyOptions({
-      upColor: theme.upColor,
-      downColor: theme.downColor,
+      upColor: theme.bodyVisible ? theme.upColor : clear,
+      downColor: theme.bodyVisible ? theme.downColor : clear,
       borderVisible: theme.candleBorders,
-      borderUpColor: theme.upColor,
-      borderDownColor: theme.downColor,
+      borderUpColor: theme.borderUpColor,
+      borderDownColor: theme.borderDownColor,
+      wickVisible: theme.wickVisible,
       wickUpColor: theme.wickUpColor,
       wickDownColor: theme.wickDownColor,
+      priceLineVisible: theme.priceLine,
+      lastValueVisible: theme.priceLine,
     });
     volumeRef.current?.applyOptions({ visible: theme.showVolume });
     volumeRef.current?.setData(

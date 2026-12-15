@@ -14,6 +14,7 @@ import {
   defaultStoch,
   presetStochs,
   themeVars,
+  upgradeTheme,
   usePersistentState,
   type StochConfig,
   type Theme,
@@ -54,7 +55,7 @@ export function Workspace() {
   const [link] = useState(() => new ChartLink());
 
   // Older saved themes may miss newer keys.
-  const fullTheme = useMemo(() => ({ ...DEFAULT_THEME, ...theme }), [theme]);
+  const fullTheme = useMemo(() => upgradeTheme(theme), [theme]);
   const indicatorsRef = useRef<HTMLDivElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
   const closeIndicators = useCallback(() => setIndicatorsOpen(false), []);

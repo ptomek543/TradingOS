@@ -17,14 +17,25 @@ export type Theme = {
   gridVertical: boolean;
   gridHorizontal: boolean;
   gridColor: string;
-  /** Candles */
+  /** Candles: body, border and wick each have an on/off and up/down colors. */
+  bodyVisible: boolean;
   upColor: string;
   downColor: string;
+  candleBorders: boolean;
+  borderUpColor: string;
+  borderDownColor: string;
+  wickVisible: boolean;
   wickUpColor: string;
   wickDownColor: string;
-  candleBorders: boolean;
+  /** Dotted line and label at the last price. */
+  priceLine: boolean;
   showVolume: boolean;
+  /** Bumped when a saved theme needs a one-off fix (see Workspace). */
+  version?: number;
 };
+
+/** 2: volume hidden by default. */
+export const THEME_VERSION = 2;
 
 export const DEFAULT_THEME: Theme = {
   background: "#0b0e14",
@@ -36,13 +47,32 @@ export const DEFAULT_THEME: Theme = {
   gridVertical: true,
   gridHorizontal: true,
   gridColor: "#1b1f2a",
+  bodyVisible: true,
   upColor: "#26a69a",
   downColor: "#ef5350",
+  candleBorders: true,
+  borderUpColor: "#26a69a",
+  borderDownColor: "#ef5350",
+  wickVisible: true,
   wickUpColor: "#26a69a",
   wickDownColor: "#ef5350",
-  candleBorders: true,
-  showVolume: true,
+  priceLine: true,
+  showVolume: false,
+  version: THEME_VERSION,
 };
+
+/** Fills in keys added since a theme was saved, and applies one-off fixes. */
+export function upgradeTheme(saved: Partial<Theme>): Theme {
+  const t = { ...DEFAULT_THEME, ...saved };
+  if ((saved.version ?? 1) < 2) {
+    // Borders used to follow the body colors; volume is now off by default.
+    t.borderUpColor = saved.upColor ?? DEFAULT_THEME.borderUpColor;
+    t.borderDownColor = saved.downColor ?? DEFAULT_THEME.borderDownColor;
+    t.showVolume = false;
+    t.version = THEME_VERSION;
+  }
+  return t;
+}
 
 /** CSS variables the page chrome reads its colors from. */
 export function themeVars(t: Theme): React.CSSProperties {
