@@ -18,3 +18,88 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* Left toolbar icons (see ToolIcons.tsx) */
+.tool-svg * {
+  transition:
+    transform 0.18s ease,
+    fill 0.18s ease,
+    stroke 0.18s ease;
+}
+.tool-node {
+  fill: var(--panel, #0f131a);
+  stroke: var(--accent, #2962ff);
+  stroke-width: 1.4;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tool-btn:hover .tool-node {
+  transform: scale(1.3);
+}
+.tool-active .tool-node {
+  fill: var(--accent, #2962ff);
+  stroke: var(--panel, #0f131a);
+}
+/* Active tool: soft accent glow behind the icon and a bar on the left edge. */
+.tool-btn.tool-active:not(.tool-flyout *) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.tool-btn.tool-active:not(.tool-flyout *)::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.tool-btn:hover .tool-lid {
+  transform: translate(-1px, -1.5px) rotate(-14deg);
+}
+.tool-lid {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+}
+.tool-btn:hover .tool-shackle {
+  transform: translateY(-1px);
+}
+.tool-btn:hover .tool-caret,
+.tool-active .tool-caret {
+  animation: tool-blink 1.1s steps(1) infinite;
+}
+.tool-field {
+  animation: tool-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tool-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes tool-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.tool-flyout {
+  animation: tool-pop 0.12s ease-out;
+  transform-origin: left top;
+}
+@keyframes tool-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateX(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-caret,
+  .tool-field,
+  .tool-flyout {
+    animation: none;
+  }
+}
