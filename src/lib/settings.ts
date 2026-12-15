@@ -29,6 +29,8 @@ export type Theme = {
   wickDownColor: string;
   /** Dotted line and label at the last price. */
   priceLine: boolean;
+  /** Time left in the current bar, under the last-price label. */
+  countdown: boolean;
   showVolume: boolean;
   /** Bumped when a saved theme needs a one-off fix (see Workspace). */
   version?: number;
@@ -57,6 +59,7 @@ export const DEFAULT_THEME: Theme = {
   wickUpColor: "#26a69a",
   wickDownColor: "#ef5350",
   priceLine: true,
+  countdown: true,
   showVolume: false,
   version: THEME_VERSION,
 };
@@ -163,6 +166,20 @@ export function presetStochs(): StochConfig[] {
 // Persistence (localStorage, hydration-safe)
 // ---------------------------------------------------------------------------
 const listeners = new Set<() => void>();
+/** Called on every save made by the app (not on writes from account sync). */
+const writeHooks = new Set<(key: string, raw: string) => void>();
+
+export function onLocalWrite(fn: (key: string, raw: string) => void) {
+  writeHooks.add(fn);
+  return () => void writeHooks.delete(fn);
+}
+
+/** Replaces a stored value from elsewhere (the account), updating the page. */
+export function storeRaw(key: string, raw: string) {
+  localStorage.setItem(key, raw);
+  listeners.forEach((l) => l());
+}
+
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
   window.addEventListener("storage", fn);
@@ -191,8 +208,11 @@ export function usePersistentState<T>(key: string, fallback: () => T) {
     (next: T | ((prev: T) => T)) => {
       const prev = parse<T>(localStorage.getItem(key)) ?? fallback();
       const v = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
-      localStorage.setItem(key, JSON.stringify(v));
+      const raw = JSON.stringify(v);
+      if (raw === localStorage.getItem(key)) return;
+      localStorage.setItem(key, raw);
       listeners.forEach((l) => l());
+      writeHooks.forEach((h) => h(key, raw));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],

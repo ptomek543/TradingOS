@@ -120,6 +120,28 @@ export type Database = {
         }
         Relationships: []
       }
+      user_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          user_id: string
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          updated_at?: string
+          user_id: string
+          value: NonNullable<Json>
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          user_id?: string
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       watchlist_items: {
         Row: {
           created_at: string

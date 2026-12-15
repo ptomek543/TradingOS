@@ -12,14 +12,14 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { stochastic, type StochPoint } from "@/lib/indicators/stochastic";
-import type { CandleFeed, ChartLink } from "@/lib/market/feed";
+import type { BarFeed, ChartLink } from "@/lib/market/feed";
 import { secondsOf, type Candle } from "@/lib/market/types";
 import type { PlotConfig, StochConfig, Theme } from "@/lib/settings";
 import { chartOptions, initialRange, rangesEqual } from "./chartShared";
 import { StochBands } from "./StochBands";
 
 type Props = {
-  feed: CandleFeed;
+  feed: BarFeed;
   link: ChartLink;
   sync: boolean;
   theme: Theme;
@@ -142,9 +142,10 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
     };
   }, [feed, link]);
 
+  // Also when the chart is re-created for a new feed (bar replay).
   useEffect(() => {
     chartRef.current?.applyOptions(chartOptions(theme));
-  }, [theme]);
+  }, [theme, feed]);
 
   // Re-create series when the set or plot types change, otherwise restyle.
   useEffect(() => {

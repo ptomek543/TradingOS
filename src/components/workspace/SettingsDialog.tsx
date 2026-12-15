@@ -132,6 +132,11 @@ export function SettingsDialog({ initial, onChange, onClose }: Props) {
               onChange={(priceLine) => update({ priceLine })}
             />
             <Checkbox
+              label="Countdown to bar close"
+              checked={theme.countdown}
+              onChange={(countdown) => update({ countdown })}
+            />
+            <Checkbox
               label="Volume bars"
               checked={theme.showVolume}
               onChange={(showVolume) => update({ showVolume })}

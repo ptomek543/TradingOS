@@ -1,4 +1,4 @@
-import type { Candle, Interval } from "./types";
+import { bucketize, intervalSeconds, normalizeInterval, type Candle, type Interval } from "./types";
 
 /**
  * CME futures from Yahoo Finance's public chart endpoint: free, no key,
@@ -12,16 +12,23 @@ export function toYahooSymbol(symbol: string) {
   return symbol.replace(/1!$/, "") + "=F";
 }
 
-/** Yahoo interval + history range per chart timeframe; 4h is built from 1h. */
-const PLAN: Partial<Record<Interval, { interval: string; range: string; step: number; bucket?: number }>> = {
-  "1m": { interval: "1m", range: "5d", step: 60 },
-  "5m": { interval: "5m", range: "1mo", step: 300 },
-  "15m": { interval: "15m", range: "1mo", step: 900 },
-  "1h": { interval: "60m", range: "6mo", step: 3600 },
-  "4h": { interval: "60m", range: "2y", step: 3600, bucket: 4 * 3600 },
-  "1d": { interval: "1d", range: "5y", step: 86400 },
-  "1w": { interval: "1wk", range: "10y", step: 604800 },
-};
+/**
+ * Yahoo's own bar sizes and how much history to ask for. Other timeframes are
+ * built from the largest of these that divides them (4h from 60m, 45m from 15m).
+ */
+const BASES: { sec: number; interval: string; range: string }[] = [
+  { sec: 604800, interval: "1wk", range: "10y" },
+  { sec: 86400, interval: "1d", range: "10y" },
+  { sec: 3600, interval: "60m", range: "2y" },
+  { sec: 1800, interval: "30m", range: "1mo" },
+  { sec: 900, interval: "15m", range: "1mo" },
+  { sec: 300, interval: "5m", range: "1mo" },
+  { sec: 120, interval: "2m", range: "1mo" },
+  { sec: 60, interval: "1m", range: "5d" },
+];
+
+/** Shorter history where it's plenty, to keep responses small. */
+const RANGE_OVERRIDE: Record<string, string> = { "1h": "6mo", "1d": "5y" };
 
 export class UnsupportedIntervalError extends Error {}
 
@@ -85,38 +92,26 @@ function toCandles(r: ChartResult, step: number): Candle[] {
   return out;
 }
 
-function bucketize(candles: Candle[], size: number): Candle[] {
-  const out: Candle[] = [];
-  for (const c of candles) {
-    const t = Math.floor(c.time / size) * size;
-    const last = out.at(-1);
-    if (last && last.time === t) {
-      last.high = Math.max(last.high, c.high);
-      last.low = Math.min(last.low, c.low);
-      last.close = c.close;
-      last.volume += c.volume;
-    } else out.push({ ...c, time: t });
-  }
-  return out;
-}
-
 /**
  * Bars for a futures symbol. With `since` (unix seconds), only bars from
  * then on: used for cheap polling of the newest bars.
  */
 export async function getFuturesCandles(symbol: string, interval: Interval, since?: number) {
-  const plan = PLAN[interval];
-  if (!plan) throw new UnsupportedIntervalError("Futures data starts at 1-minute bars.");
-  const params: Record<string, string> = { interval: plan.interval, includePrePost: "true" };
+  const iv = normalizeInterval(interval);
+  const size = intervalSeconds(iv);
+  const base = BASES.find((b) => size % b.sec === 0);
+  if (!base) throw new UnsupportedIntervalError("Futures data starts at 1-minute bars.");
+
+  const params: Record<string, string> = { interval: base.interval, includePrePost: "true" };
   if (since) {
-    // Start a full bucket back so the newest (possibly partial) bar is rebuilt whole.
-    params.period1 = String(since - (plan.bucket ?? 0) - 60);
+    // Start a full bar back so the newest (possibly partial) bar is rebuilt whole.
+    params.period1 = String(since - size - 60);
     params.period2 = String(Math.floor(Date.now() / 1000) + 60);
   } else {
-    params.range = plan.range;
+    params.range = RANGE_OVERRIDE[iv] ?? base.range;
   }
-  const candles = toCandles(await fetchChart(toYahooSymbol(symbol), params), plan.step);
-  return plan.bucket ? bucketize(candles, plan.bucket) : candles;
+  const candles = toCandles(await fetchChart(toYahooSymbol(symbol), params), base.sec);
+  return size === base.sec ? candles : bucketize(candles, iv);
 }
 
 export type FuturesQuote = { symbol: string; lastPrice: number; changePercent: number };

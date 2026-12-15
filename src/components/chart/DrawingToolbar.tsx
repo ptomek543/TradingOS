@@ -1,12 +1,14 @@
 "use client";
 
 import { ColorInput, Select } from "@/components/ui/controls";
-import { TOOLS, type DrawStyle, type Drawing, type LineStyleName } from "@/lib/drawings";
+import { ALERTABLE, toolInfo, type DrawStyle, type Drawing, type LineStyleName } from "@/lib/drawings";
 
 type Props = {
   drawing: Drawing;
   onChange: (patch: Partial<Drawing>) => void;
   onDelete: () => void;
+  /** Lines only: create a price alert that follows this drawing. */
+  onAlert?: () => void;
 };
 
 const WIDTHS = [1, 2, 3, 4].map((w) => ({ value: w as DrawStyle["width"], label: `${w}px` }));
@@ -18,21 +20,26 @@ const LINE_STYLES: { value: LineStyleName; label: string }[] = [
 const FONT_SIZES = [10, 12, 14, 16, 20, 24, 28, 36].map((s) => ({ value: s, label: `${s}` }));
 
 /** Floating style bar for the selected drawing (like TradingView's). */
-export function DrawingToolbar({ drawing, onChange, onDelete }: Props) {
+export function DrawingToolbar({ drawing, onChange, onDelete, onAlert }: Props) {
   const s = drawing.style;
   const style = (patch: Partial<DrawStyle>) => onChange({ style: { ...s, ...patch } });
   const tool = drawing.tool;
-  const hasFill = tool === "rect" || tool === "fib" || tool === "measure";
-  const hasLine = tool !== "text";
+  const position = tool === "long" || tool === "short";
+  const hasFill = tool === "rect" || tool === "fib" || tool === "measure" || tool === "channel" || position;
+  const hasLine = tool !== "text" && !position;
 
   return (
     <div
       className="absolute left-1/2 top-9 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1.5 text-xs shadow-xl"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <span className="px-1 text-[var(--muted)]">{TOOLS.find((t) => t.id === tool)?.label}</span>
+      <span className="px-1 text-[var(--muted)]">{toolInfo(tool).label}</span>
 
-      <ColorInput title={tool === "text" ? "Text color" : "Line color"} value={s.color} onChange={(color) => style({ color })} />
+      <ColorInput
+        title={tool === "text" ? "Text color" : position ? "Profit zone color" : "Line color"}
+        value={s.color}
+        onChange={(color) => style({ color })}
+      />
 
       {hasLine && (
         <>
@@ -44,7 +51,11 @@ export function DrawingToolbar({ drawing, onChange, onDelete }: Props) {
       {hasFill && (
         <>
           {tool !== "measure" && (
-            <ColorInput title="Fill color" value={s.fillColor} onChange={(fillColor) => style({ fillColor })} />
+            <ColorInput
+              title={position ? "Stop zone color" : "Fill color"}
+              value={s.fillColor}
+              onChange={(fillColor) => style({ fillColor })}
+            />
           )}
           <label className="flex items-center gap-1 text-[var(--muted)]" title="Fill opacity">
             Fill
@@ -60,7 +71,7 @@ export function DrawingToolbar({ drawing, onChange, onDelete }: Props) {
         </>
       )}
 
-      {(tool === "hline" || tool === "fib") && (
+      {(tool === "hline" || tool === "hray" || tool === "fib") && (
         <label className="flex cursor-pointer items-center gap-1 text-[var(--muted)]">
           <input
             type="checkbox"
@@ -83,6 +94,16 @@ export function DrawingToolbar({ drawing, onChange, onDelete }: Props) {
           />
           <Select title="Font size" value={s.fontSize} options={FONT_SIZES} onChange={(fontSize) => style({ fontSize })} />
         </>
+      )}
+
+      {onAlert && ALERTABLE.includes(tool) && (
+        <button
+          title="Add an alert when price crosses this line"
+          onClick={onAlert}
+          className="flex h-8 items-center gap-1 rounded px-2 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+        >
+          ⏰ Alert
+        </button>
       )}
 
       <button

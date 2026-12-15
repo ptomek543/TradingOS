@@ -1,4 +1,12 @@
-import { INTERVAL_SECONDS, secondsOf, type Candle, type Interval, type MarketDataProvider } from "./types";
+import {
+  barStart,
+  bucketize,
+  intervalSeconds,
+  normalizeInterval,
+  type Candle,
+  type Interval,
+  type MarketDataProvider,
+} from "./types";
 
 // Public market-data mirrors: no API key needed, and they work in regions where
 // api.binance.com is blocked.
@@ -28,61 +36,60 @@ async function fetchKlines(params: Record<string, string | number>): Promise<Can
   return ((await res.json()) as RawKline[]).map(toCandle);
 }
 
-/** Folds 1-second bars (sorted by time) into one bar starting at `bucket`. */
-function merge(bucket: number, secs: Candle[]): Candle {
-  const first = secs[0];
-  const bar: Candle = { ...first, time: bucket };
-  for (const s of secs.slice(1)) {
-    bar.high = Math.max(bar.high, s.high);
-    bar.low = Math.min(bar.low, s.low);
-    bar.close = s.close;
-    bar.volume += s.volume;
-  }
-  return bar;
-}
-
-/** Start of the bar containing `t` (unix seconds). Binance weeks start on Monday. */
-function barStart(t: number, interval: Interval) {
-  const size = INTERVAL_SECONDS[interval];
-  if (interval === "1w") {
-    const MONDAY = 4 * 86400; // the epoch was a Thursday
-    return Math.floor((t - MONDAY) / size) * size + MONDAY;
-  }
-  return Math.floor(t / size) * size;
-}
-
 /** Newest bar of the last history load, so the live stream continues it. */
 const lastBars = new Map<string, Candle>();
 
-async function getSecondCandles(symbol: string, size: number, limit: number): Promise<Candle[]> {
-  // Binance only offers 1s klines below one minute, so 5s/15s bars are built from them.
-  const pages = Math.ceil((limit * size) / PAGE);
+/** Intervals Binance serves directly, by length in seconds. */
+const NATIVE: [string, number][] = [
+  ["1w", 604800],
+  ["3d", 259200],
+  ["1d", 86400],
+  ["12h", 43200],
+  ["8h", 28800],
+  ["6h", 21600],
+  ["4h", 14400],
+  ["2h", 7200],
+  ["1h", 3600],
+  ["30m", 1800],
+  ["15m", 900],
+  ["5m", 300],
+  ["3m", 180],
+  ["1m", 60],
+  ["1s", 1],
+];
+const isNative = (iv: Interval) => NATIVE.some(([n]) => n === iv);
+
+/** Most requests one history load may make when building bars from smaller ones. */
+const MAX_PAGES = 12;
+
+/** `total` bars of a native interval, newest last, fetched in parallel pages. */
+async function fetchPaged(symbol: string, base: string, baseSec: number, total: number) {
+  const pages = Math.min(MAX_PAGES, Math.ceil(total / PAGE));
   const now = Date.now();
+  const span = PAGE * baseSec * 1000;
   const results = await Promise.all(
     Array.from({ length: pages }, (_, p) => {
-      const endTime = now - p * PAGE * 1000;
-      return fetchKlines({
-        symbol,
-        interval: "1s",
-        startTime: endTime - PAGE * 1000 + 1,
-        endTime,
-        limit: PAGE,
-      });
+      const endTime = now - p * span;
+      return fetchKlines({ symbol, interval: base, startTime: endTime - span + 1, endTime, limit: PAGE });
     }),
   );
+  const byTime = new Map<number, Candle>();
+  for (const page of results) for (const c of page) byTime.set(c.time, c);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
 
-  const bySecond = new Map<number, Candle>();
-  for (const page of results) for (const c of page) bySecond.set(c.time, c);
-  const secs = [...bySecond.values()].sort((a, b) => a.time - b.time);
+async function getCandles(symbol: string, interval: Interval, limit = PAGE): Promise<Candle[]> {
+  const iv = normalizeInterval(interval);
+  if (isNative(iv) && iv !== "1s") return fetchKlines({ symbol, interval: iv, limit });
 
-  const groups = new Map<number, Candle[]>();
-  for (const s of secs) {
-    const bucket = Math.floor(s.time / size) * size;
-    const g = groups.get(bucket);
-    if (g) g.push(s);
-    else groups.set(bucket, [s]);
-  }
-  return [...groups].map(([bucket, g]) => merge(bucket, g)).slice(-limit);
+  // Not offered by Binance (e.g. 5s, 10m, 45m): build from the largest native
+  // interval that divides it.
+  const size = intervalSeconds(iv);
+  const [base, baseSec] = NATIVE.find(([, sec]) => size % sec === 0)!;
+  const ratio = size / baseSec;
+  const bars = Math.min(limit, Math.floor((MAX_PAGES * PAGE) / ratio));
+  const raw = await fetchPaged(symbol, base, baseSec, bars * ratio);
+  return bucketize(raw, iv).slice(-bars);
 }
 
 /**
@@ -93,8 +100,10 @@ async function getSecondCandles(symbol: string, size: number, limit: number): Pr
  */
 function subscribeLive(symbol: string, interval: Interval, onCandle: (c: Candle) => void) {
   const s = symbol.toLowerCase();
-  const sub = secondsOf(interval) !== null;
-  const streams = sub ? [`${s}@aggTrade`] : [`${s}@aggTrade`, `${s}@kline_${interval}`];
+  const iv = normalizeInterval(interval);
+  // Binance has kline streams only for its own intervals (and not 1s here).
+  const klines = isNative(iv) && iv !== "1s";
+  const streams = klines ? [`${s}@aggTrade`, `${s}@kline_${iv}`] : [`${s}@aggTrade`];
   const ws = new WebSocket(`${WS.replace(/\/ws$/, "/stream")}?streams=${streams.join("/")}`);
 
   let bar: Candle | null = lastBars.has(`${symbol}|${interval}`)
@@ -148,11 +157,8 @@ export const binance: MarketDataProvider = {
   id: "binance",
   label: "Binance",
 
-  async getCandles(symbol, interval, limit = 500) {
-    const size = secondsOf(interval);
-    const bars = size
-      ? await getSecondCandles(symbol, size, limit)
-      : await fetchKlines({ symbol, interval, limit });
+  async getCandles(symbol, interval, limit) {
+    const bars = await getCandles(symbol, interval, limit);
     const last = bars.at(-1);
     if (last) lastBars.set(`${symbol}|${interval}`, last);
     return bars;
