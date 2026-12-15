@@ -20,8 +20,9 @@ import {
 import type { DrawStyle, DrawTool, Drawing, MagnetMode } from "@/lib/drawings";
 import type { ChartType } from "@/lib/layout";
 import type { BarFeed, ChartLink, FeedEvent, FeedNotice } from "@/lib/market/feed";
-import { intervalSeconds, secondsOf, type Candle } from "@/lib/market/types";
+import { intervalSeconds, secondsOf, type Candle, type Interval } from "@/lib/market/types";
 import type { Theme } from "@/lib/settings";
+import { chartTime } from "@/lib/time";
 import { Countdown } from "./Countdown";
 import { DrawingLayer } from "./DrawingLayer";
 import { DrawingToolbar } from "./DrawingToolbar";
@@ -155,7 +156,7 @@ export function PriceChart(props: Props) {
       series.attachPrimitive(countdown);
       mainRef.current = { type, series };
       styleMain(type, series, propsRef.current.theme);
-      series.setData(toItems(type, feed.data, propsRef.current.theme));
+      series.setData(toItems(type, feed.data, propsRef.current.theme, feed.interval));
       drawAlertLines();
     };
     remountRef.current = mountSeries;
@@ -169,8 +170,8 @@ export function PriceChart(props: Props) {
       const t = propsRef.current.theme;
       if (e.type === "reset") {
         chart.applyOptions({ timeScale: { secondsVisible: secondsOf(feed.interval) !== null } });
-        main.series.setData(toItems(main.type, feed.data, t));
-        volume.setData(feed.data.map((c) => toVolume(c, t)));
+        main.series.setData(toItems(main.type, feed.data, t, feed.interval));
+        volume.setData(feed.data.map((c) => toVolume(c, t, feed.interval)));
         const range = initialRange(feed.data.length);
         if (range) chart.timeScale().setVisibleLogicalRange(range);
         layer.redraw();
@@ -179,8 +180,8 @@ export function PriceChart(props: Props) {
         const ha = main.type === "heikin" ? heikinAshi(feed.data) : null;
         for (const c of e.candles) {
           const i = lastIndexOf(feed.data, c.time);
-          if (i >= 0) main.series.update(toItem(main.type, feed.data, i, t, ha));
-          volume.update(toVolume(c, t));
+          if (i >= 0) main.series.update(toItem(main.type, feed.data, i, t, ha, feed.interval));
+          volume.update(toVolume(c, t, feed.interval));
         }
         if (!hovering) propsRef.current.onBar?.(feed.data.at(-1) ?? null);
       }
@@ -202,9 +203,10 @@ export function PriceChart(props: Props) {
     });
 
     chart.subscribeCrosshairMove((param) => {
-      const time = typeof param.time === "number" ? param.time : null;
+      // Chart times are shifted into the display time zone: find the bar by index instead.
+      const bar = typeof param.time === "number" && param.logical !== undefined ? feed.data[Math.round(param.logical)] : undefined;
+      const time = bar?.time ?? null;
       hovering = time !== null;
-      const bar = time === null ? undefined : feed.data[lastIndexOf(feed.data, time)];
       propsRef.current.onBar?.(bar ?? feed.data.at(-1) ?? null);
       if (!param.sourceEvent) return;
       if (propsRef.current.linked) link.publishHover(time, chart);
@@ -216,7 +218,8 @@ export function PriceChart(props: Props) {
       const i = time === null ? -1 : barAtOrBefore(feed.data, time);
       const bar = i >= 0 ? feed.data[i] : undefined;
       if (main && bar && time !== null && time < bar.time + intervalSeconds(feed.interval)) {
-        chart.setCrosshairPosition(bar.close, bar.time as UTCTimestamp, main.series);
+        const t = chartTime(bar.time, feed.interval, propsRef.current.theme.timeZone);
+        chart.setCrosshairPosition(bar.close, t as UTCTimestamp, main.series);
       } else chart.clearCrosshairPosition();
     };
     const stopHover = link.onHover((time, source) => {
@@ -229,7 +232,8 @@ export function PriceChart(props: Props) {
     // Bar replay: pick the start by clicking.
     chart.subscribeClick((param) => {
       const pick = propsRef.current.onPickTime;
-      if (pick && typeof param.time === "number") pick(param.time);
+      const bar = param.logical === undefined ? undefined : feed.data[Math.round(param.logical)];
+      if (pick && bar) pick(bar.time);
     });
 
     return () => {
@@ -265,9 +269,10 @@ export function PriceChart(props: Props) {
     if (!chart || !main) return;
     chart.applyOptions(chartOptions(theme));
     styleMain(main.type, main.series, theme);
-    if (main.type === "hollow") main.series.setData(toItems("hollow", feed.data, theme));
+    // Colors (hollow candles) and the time zone live in the data.
+    main.series.setData(toItems(main.type, feed.data, theme, feed.interval));
     volumeRef.current?.applyOptions({ visible: theme.showVolume });
-    volumeRef.current?.setData(feed.data.map((c) => toVolume(c, theme)));
+    volumeRef.current?.setData(feed.data.map((c) => toVolume(c, theme, feed.interval)));
     if (countdownRef.current) countdownRef.current.enabled = theme.countdown && feed.live;
   }, [theme, feed]);
 
@@ -382,15 +387,15 @@ function styleMain(type: ChartType, series: MainSeries, t: Theme) {
 }
 
 /** Bars in the shape the main series wants. */
-function toItems(type: ChartType, data: Candle[], t: Theme) {
+function toItems(type: ChartType, data: Candle[], t: Theme, interval: Interval) {
   const ha = type === "heikin" ? heikinAshi(data) : null;
-  return data.map((_, i) => toItem(type, data, i, t, ha));
+  return data.map((_, i) => toItem(type, data, i, t, ha, interval));
 }
 
 /** Bar `i` for the main series; `ha` is the Heikin Ashi series when that's the chart type. */
-function toItem(type: ChartType, data: Candle[], i: number, t: Theme, ha: Candle[] | null) {
+function toItem(type: ChartType, data: Candle[], i: number, t: Theme, ha: Candle[] | null, interval: Interval) {
   const c = ha?.[i] ?? data[i];
-  const time = c.time as UTCTimestamp;
+  const time = chartTime(c.time, interval, t.timeZone) as UTCTimestamp;
   switch (type) {
     case "line":
     case "area":
@@ -425,9 +430,9 @@ function heikinAshi(data: Candle[]): Candle[] {
   return out;
 }
 
-function toVolume(c: Candle, t: Theme) {
+function toVolume(c: Candle, t: Theme, interval: Interval) {
   return {
-    time: c.time as UTCTimestamp,
+    time: chartTime(c.time, interval, t.timeZone) as UTCTimestamp,
     value: c.volume,
     color: `${c.close >= c.open ? t.upColor : t.downColor}80`,
   };

@@ -32,6 +32,8 @@ export type Theme = {
   /** Time left in the current bar, under the last-price label. */
   countdown: boolean;
   showVolume: boolean;
+  /** IANA zone the chart's times are shown in, or "local". */
+  timeZone: string;
   /** Bumped when a saved theme needs a one-off fix (see Workspace). */
   version?: number;
 };
@@ -61,6 +63,7 @@ export const DEFAULT_THEME: Theme = {
   priceLine: true,
   countdown: true,
   showVolume: false,
+  timeZone: "America/New_York",
   version: THEME_VERSION,
 };
 

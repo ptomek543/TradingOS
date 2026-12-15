@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -15,6 +15,7 @@ import { stochastic, type StochPoint } from "@/lib/indicators/stochastic";
 import type { BarFeed, ChartLink } from "@/lib/market/feed";
 import { secondsOf, type Candle } from "@/lib/market/types";
 import type { PlotConfig, StochConfig, Theme } from "@/lib/settings";
+import { chartTime } from "@/lib/time";
 import { chartOptions, initialRange, rangesEqual } from "./chartShared";
 import { StochBands } from "./StochBands";
 
@@ -57,6 +58,9 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
   const hoverTimeRef = useRef<number | null>(null);
   const resizeObsRef = useRef<ResizeObserver | null>(null);
   const syncRef = useRef(sync);
+  const tzRef = useRef(theme.timeZone);
+  /** Bar time as shown on the chart (shifted into the display time zone). */
+  const shift = useCallback((t: number) => chartTime(t, feed.interval, tzRef.current), [feed]);
 
   const [legendTops, setLegendTops] = useState<Record<string, number>>({});
   const [legendValues, setLegendValues] = useState<Record<string, StochPoint | undefined>>({});
@@ -80,7 +84,9 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
     const refreshLegend = () => setLegendValues(valuesAt(stochRef.current, hoverTimeRef.current));
 
     chart.subscribeCrosshairMove((param) => {
-      hoverTimeRef.current = typeof param.time === "number" ? param.time : null;
+      // Chart times are shifted into the display time zone: find the bar by index instead.
+      const bar = typeof param.time === "number" && param.logical !== undefined ? feed.data[Math.round(param.logical)] : undefined;
+      hoverTimeRef.current = bar?.time ?? null;
       refreshLegend();
       if (param.sourceEvent) link.publishHover(hoverTimeRef.current, chart);
     });
@@ -101,11 +107,11 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
     const stopFeed = feed.listen((e) => {
       if (e.type === "reset") {
         chart.applyOptions({ timeScale: { secondsVisible: secondsOf(feed.interval) !== null } });
-        for (const s of stochRef.current) setStochData(s, feed.data);
+        for (const s of stochRef.current) setStochData(s, feed.data, shift);
         const range = initialRange(feed.data.length);
         if (range) chart.timeScale().setVisibleLogicalRange(range);
       } else {
-        for (const s of stochRef.current) updateStochLast(s, feed.data);
+        for (const s of stochRef.current) updateStochLast(s, feed.data, shift);
       }
       refreshLegend();
     });
@@ -125,7 +131,7 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
       refreshLegend();
       const first = stochRef.current[0];
       const p = time === null || !first ? undefined : findPoint(first.points, time);
-      if (first && p) chart.setCrosshairPosition(p.d ?? p.k ?? 50, time as UTCTimestamp, first.anchor);
+      if (first && p && time !== null) chart.setCrosshairPosition(p.d ?? p.k ?? 50, shift(time) as UTCTimestamp, first.anchor);
       else chart.clearCrosshairPosition();
     });
 
@@ -140,12 +146,16 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
       stochRef.current = [];
       builtKeyRef.current = null;
     };
-  }, [feed, link]);
+  }, [feed, link, shift]);
 
   // Also when the chart is re-created for a new feed (bar replay).
   useEffect(() => {
     chartRef.current?.applyOptions(chartOptions(theme));
-  }, [theme, feed]);
+    if (tzRef.current !== theme.timeZone) {
+      tzRef.current = theme.timeZone;
+      for (const s of stochRef.current) setStochData(s, feed.data, shift);
+    }
+  }, [theme, feed, shift]);
 
   // Re-create series when the set or plot types change, otherwise restyle.
   useEffect(() => {
@@ -192,7 +202,7 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
       s.anchor.applyOptions({ visible: !cfg.hidden });
       s.k.applyOptions(plotOptions(cfg.k, cfg.hidden));
       s.d.applyOptions(plotOptions(cfg.d, cfg.hidden));
-      setStochData(s, feed.data);
+      setStochData(s, feed.data, shift);
     });
     setLegendValues(valuesAt(stochRef.current, hoverTimeRef.current));
 
@@ -209,7 +219,7 @@ export function StochChart({ feed, link, sync, theme, stochs, onEditStoch, onRem
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [stochs, feed]);
+  }, [stochs, feed, shift]);
 
   return (
     <div className="relative h-full w-full">
@@ -272,15 +282,15 @@ function plotOptions(p: PlotConfig, hidden: boolean) {
     : { visible: p.visible && !hidden, color: p.color, lineWidth: p.width };
 }
 
-function setStochData(s: StochSeries, data: Candle[]) {
+function setStochData(s: StochSeries, data: Candle[], shift: (t: number) => number) {
   s.points = stochastic(data, s.cfg.kLength, s.cfg.kSmoothing, s.cfg.dSmoothing);
-  s.anchor.setData(data.map((c) => ({ time: c.time as UTCTimestamp, value: 50 })));
-  s.k.setData(s.points.map((p) => point(p.time, p.k)));
-  s.d.setData(s.points.map((p) => point(p.time, p.d)));
+  s.anchor.setData(data.map((c) => ({ time: shift(c.time) as UTCTimestamp, value: 50 })));
+  s.k.setData(s.points.map((p) => point(shift(p.time), p.k)));
+  s.d.setData(s.points.map((p) => point(shift(p.time), p.d)));
 }
 
 /** Live tick: recompute and push only the newest bar. */
-function updateStochLast(s: StochSeries, data: Candle[]) {
+function updateStochLast(s: StochSeries, data: Candle[], shift: (t: number) => number) {
   const { kLength, kSmoothing, dSmoothing } = s.cfg;
   const tail = data.slice(-(kLength + kSmoothing + dSmoothing));
   const last = stochastic(tail, kLength, kSmoothing, dSmoothing).at(-1);
@@ -288,9 +298,9 @@ function updateStochLast(s: StochSeries, data: Candle[]) {
   const pts = s.points;
   if (pts.at(-1)?.time === last.time) pts[pts.length - 1] = last;
   else pts.push(last);
-  s.anchor.update({ time: last.time as UTCTimestamp, value: 50 });
-  s.k.update(point(last.time, last.k));
-  s.d.update(point(last.time, last.d));
+  s.anchor.update({ time: shift(last.time) as UTCTimestamp, value: 50 });
+  s.k.update(point(shift(last.time), last.k));
+  s.d.update(point(shift(last.time), last.d));
 }
 
 function point(time: number, value: number | undefined) {

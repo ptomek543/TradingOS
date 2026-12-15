@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { ReplayFeed } from "@/lib/market/feed";
+import { formatDateTime } from "@/lib/time";
 
 const SPEEDS = [0.5, 1, 2, 3, 5, 10];
 
@@ -11,11 +12,13 @@ export function ReplayBar({
   picking,
   onJump,
   onExit,
+  timeZone,
 }: {
   replay: ReplayFeed | null;
   picking: boolean;
   onJump: () => void;
   onExit: () => void;
+  timeZone: string;
 }) {
   const state = useSyncExternalStore(
     (fn) => replay?.onState(fn) ?? (() => {}),
@@ -59,7 +62,7 @@ export function ReplayBar({
           </ReplayButton>
           {last && (
             <span className="px-2 text-xs tabular-nums text-[var(--muted)]">
-              {new Date(last.time * 1000).toLocaleString()}
+              {formatDateTime(last.time * 1000, timeZone)}
               {atEnd === "true" ? " · live edge" : ""}
             </span>
           )}

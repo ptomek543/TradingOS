@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CONDITIONS, describeAlert, type Alert, type AlertCondition, type AlertEvent } from "@/lib/alerts";
 import { toolInfo, type Drawing } from "@/lib/drawings";
 import { Button, Modal, NumberInput, Select } from "@/components/ui/controls";
+import { formatDateTime } from "@/lib/time";
 import { formatPrice } from "./Watchlist";
 
 /** Right sidebar tab: every alert, on/off, edit, delete, and what fired this session. */
@@ -17,6 +18,7 @@ export function AlertsPanel({
   onDelete,
   onSelectSymbol,
   onClearLog,
+  timeZone,
 }: {
   alerts: Alert[];
   log: AlertEvent[];
@@ -27,6 +29,7 @@ export function AlertsPanel({
   onDelete: (id: string) => void;
   onSelectSymbol: (s: string) => void;
   onClearLog: () => void;
+  timeZone: string;
 }) {
   const [tab, setTab] = useState<"alerts" | "log">("alerts");
   return (
@@ -74,7 +77,7 @@ export function AlertsPanel({
                   <div className="truncate">{describeAlert(a, drawingsBySymbol[a.symbol], formatPrice)}</div>
                   <div className="truncate text-xs text-[var(--muted)]">
                     {a.message || "No message"} · {a.frequency === "once" ? "Once" : "Every time"}
-                    {a.triggeredAt ? ` · fired ${new Date(a.triggeredAt).toLocaleTimeString()}` : ""}
+                    {a.triggeredAt ? ` · fired ${formatDateTime(a.triggeredAt, timeZone)}` : ""}
                   </div>
                 </button>
                 <span className="flex shrink-0 gap-1 opacity-0 group-hover:opacity-100">
@@ -97,7 +100,7 @@ export function AlertsPanel({
               <li key={e.id} className="border-b border-[var(--border)] px-3 py-2 text-sm">
                 <div>{e.text}</div>
                 <div className="text-xs text-[var(--muted)]">
-                  {new Date(e.at).toLocaleTimeString()} · price {formatPrice(e.price)}
+                  {formatDateTime(e.at, timeZone, false)} · price {formatPrice(e.price)}
                 </div>
               </li>
             ))}
@@ -203,7 +206,15 @@ export function AlertDialog({
 }
 
 /** Pop-ups for fired alerts, bottom right, until closed. */
-export function AlertToasts({ events, onDismiss }: { events: AlertEvent[]; onDismiss: (id: string) => void }) {
+export function AlertToasts({
+  events,
+  onDismiss,
+  timeZone,
+}: {
+  events: AlertEvent[];
+  onDismiss: (id: string) => void;
+  timeZone: string;
+}) {
   if (!events.length) return null;
   return (
     <div className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2">
@@ -215,7 +226,7 @@ export function AlertToasts({ events, onDismiss }: { events: AlertEvent[]; onDis
               <div className="font-semibold">Alert on {e.symbol}</div>
               <div className="break-words">{e.text}</div>
               <div className="mt-1 text-xs text-[var(--muted)]">
-                {new Date(e.at).toLocaleTimeString()} · price {formatPrice(e.price)}
+                {formatDateTime(e.at, timeZone, false)} · price {formatPrice(e.price)}
               </div>
             </div>
             <button onClick={() => onDismiss(e.id)} className="text-[var(--muted)] hover:text-[var(--text)]" title="Close">

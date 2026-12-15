@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Checkbox, ColorInput, Modal, SectionTitle, Tabs } from "@/components/ui/controls";
+import { Button, Checkbox, ColorInput, Modal, SectionTitle, Select, Tabs } from "@/components/ui/controls";
+import { TIME_ZONES } from "@/lib/time";
 import { DEFAULT_THEME, type Theme } from "@/lib/settings";
 
 type Props = {
@@ -109,6 +110,12 @@ export function SettingsDialog({ initial, onChange, onClose }: Props) {
               </div>
               <ColorInput title="Grid color" value={theme.gridColor} onChange={(gridColor) => update({ gridColor })} />
             </div>
+          </div>
+
+          <SectionTitle>Time</SectionTitle>
+          <div className="flex items-center justify-between">
+            <span className="text-sm">Time zone</span>
+            <Select value={theme.timeZone} options={TIME_ZONES} onChange={(timeZone) => update({ timeZone })} />
           </div>
         </>
       ) : (

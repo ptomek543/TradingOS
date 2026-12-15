@@ -465,7 +465,13 @@ export function Workspace() {
                   onPickTime={active && replayPick ? pickReplayStart : null}
                   overlay={
                     active && (replay || replayPick) ? (
-                      <ReplayBar replay={replay} picking={replayPick} onJump={() => setReplayPick(true)} onExit={exitReplay} />
+                      <ReplayBar
+                        replay={replay}
+                        picking={replayPick}
+                        onJump={() => setReplayPick(true)}
+                        onExit={exitReplay}
+                        timeZone={fullTheme.timeZone}
+                      />
                     ) : null
                   }
                 />
@@ -528,6 +534,7 @@ export function Workspace() {
                 onDelete={(id) => setAlerts((all) => all.filter((a) => a.id !== id))}
                 onSelectSymbol={selectSymbol}
                 onClearLog={() => setAlertLog([])}
+                timeZone={fullTheme.timeZone}
               />
             )}
           </aside>
@@ -561,7 +568,11 @@ export function Workspace() {
           onClose={() => setAlertDraft(null)}
         />
       )}
-      <AlertToasts events={toasts} onDismiss={(id) => setToasts((t) => t.filter((e) => e.id !== id))} />
+      <AlertToasts
+        events={toasts}
+        onDismiss={(id) => setToasts((t) => t.filter((e) => e.id !== id))}
+        timeZone={fullTheme.timeZone}
+      />
     </div>
   );
 }
