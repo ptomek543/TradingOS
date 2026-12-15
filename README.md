@@ -37,7 +37,7 @@ Open http://localhost:3000.
 1. Create a project at https://supabase.com/dashboard.
 2. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings → API Keys).
-3. Create the tables: open **SQL Editor**, paste `supabase/migrations/20261215000000_init.sql`, run it.
+3. Create the tables: open **SQL Editor**, paste each file in `supabase/migrations/` in order and run it.
    Or with the CLI:
    ```powershell
    npx supabase login
@@ -49,7 +49,7 @@ Open http://localhost:3000.
 5. Restart `npm run dev`. The "Sign in" button appears in the top bar.
 
 After schema changes, regenerate types:
-`npx supabase gen types typescript --linked > src/lib/supabase/database.types.ts`
+`npx supabase gen types typescript --project-id rlzuvnrhhkffoilsuyae > src/lib/supabase/database.types.ts`
 
 ## Deploy to Vercel
 
