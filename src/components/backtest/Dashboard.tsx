@@ -13,9 +13,9 @@ import {
 } from "@/lib/backtest/accounts";
 import { createSession, type Session } from "@/lib/backtest/session";
 import { money } from "@/lib/format";
-import { INSTRUMENT_GROUPS, INSTRUMENTS, instrument } from "@/lib/market/instruments";
+import { INSTRUMENT_GROUPS, INSTRUMENTS } from "@/lib/market/instruments";
 import { isFutures } from "@/lib/market/futures";
-import { intervalLabel, type Interval } from "@/lib/market/types";
+import type { Interval } from "@/lib/market/types";
 import type { SyncStatus as SyncState } from "@/lib/sync";
 import { formatDateTime } from "@/lib/time";
 import { fromLocalInput, toLocalInput } from "./ReplayControls";
@@ -24,16 +24,8 @@ import { RulesGuide } from "./RulesGuide";
 const NY = "America/New_York";
 const DAY = 86400;
 
-const PRESETS: { label: string; symbols: string[] }[] = [
-  { label: "NQ · ES · YM", symbols: ["NQ1!", "ES1!", "YM1!"] },
-  { label: "NQ", symbols: ["NQ1!"] },
-  { label: "ES", symbols: ["ES1!"] },
-  { label: "Gold · Oil", symbols: ["GC1!", "CL1!"] },
-  { label: "NQ · ES · Gold · Oil", symbols: ["NQ1!", "ES1!", "GC1!", "CL1!"] },
-  { label: "BTC · ETH", symbols: ["BTCUSDT", "ETHUSDT"] },
-];
-
-const TIMEFRAMES: Interval[] = ["1m", "2m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"];
+/** Sessions open on this timeframe; change it any time from the top bar. */
+const DEFAULT_INTERVAL: Interval = "5m";
 
 type Props = {
   sessions: Session[];
@@ -211,28 +203,33 @@ function nyMorning(daysAgo: number, hh = 8, mm = 0) {
   return fromLocalInput(`${date}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`, NY);
 }
 
+type Picker = "account" | "markets" | null;
+
 function NewSessionDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (s: Session) => void }) {
-  const [account, setAccount] = useState<AccountConfig>(defaultAccountConfig);
-  const [symbols, setSymbols] = useState<string[]>(["NQ1!", "ES1!", "YM1!"]);
-  const [interval, setInterval] = useState<Interval>("5m");
+  const [account, setAccount] = useState<AccountConfig | null>(null);
+  const [symbols, setSymbols] = useState<string[]>([]);
+  const [open, setOpen] = useState<Picker>("account");
   const [start, setStart] = useState(() => toLocalInput(nyMorning(14), NY));
   const [name, setName] = useState("");
   const [openedAt] = useState(() => Date.now() / 1000);
-  const set = (patch: Partial<AccountConfig>) => setAccount((a) => ({ ...a, ...patch }));
+  const set = (patch: Partial<AccountConfig>) => setAccount((a) => (a ? { ...a, ...patch } : a));
+  const toggleOpen = (p: Picker) => setOpen((o) => (o === p ? null : p));
 
   const startTime = fromLocalInput(start, NY);
   const age = openedAt - startTime;
   const anyFutures = symbols.some(isFutures);
-  const detail = !anyFutures ? "1-minute" : age < 28 * DAY ? "1-minute" : age < 58 * DAY ? "5-minute" : age < 727 * DAY ? "1-hour" : "daily";
-  const problem = !symbols.length
-    ? "Pick at least one market."
-    : !isFinite(startTime)
-      ? "Pick a start date."
-      : age < DAY
-        ? "Start at least a day in the past, so there's something to replay."
-        : null;
-  const rules = resolveRules(account);
-  const autoName = `${symbols.map((s) => s.replace("1!", "").replace("USDT", "")).join(" · ")} — ${planName(account).replace("Lucid ", "")}`;
+  const problem = !account
+    ? "Choose an account."
+    : !symbols.length
+      ? "Choose at least one market."
+      : !isFinite(startTime)
+        ? "Pick a start date."
+        : age < DAY
+          ? "Start at least a day in the past, so there’s something to replay."
+          : null;
+  const autoName = account
+    ? `${symbols.map((s) => s.replace("1!", "").replace("USDT", "")).join(" · ")} — ${planName(account).replace("Lucid ", "")}`
+    : "";
 
   const toggle = (sym: string) =>
     setSymbols((all) => (all.includes(sym) ? all.filter((s) => s !== sym) : all.length >= 4 ? all : [...all, sym]));
@@ -242,242 +239,315 @@ function NewSessionDialog({ onClose, onCreate }: { onClose: () => void; onCreate
     const hours = [3, 8, 9, 10][Math.floor(Math.random() * 4)];
     setStart(toLocalInput(nyMorning(days, hours, hours === 9 ? 30 : 0), NY));
   };
+  const pickAccount = (plan: AccountConfig["plan"], size: AccountConfig["size"]) => {
+    setAccount((a) => ({ ...(a ?? defaultAccountConfig()), plan, size, stage: plan === "direct" ? "funded" : (a?.stage ?? "evaluation") }));
+    setOpen(symbols.length ? null : "markets");
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={onClose}>
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onMouseDown={onClose}>
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-[760px] flex-col rounded-xl border border-[var(--border)] bg-[var(--panel)] shadow-2xl"
+        className="pop-in flex max-h-[92vh] w-[480px] flex-col rounded-[24px] border border-[var(--border)] bg-[var(--panel)] shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
       >
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
-          <h2 className="text-lg font-semibold">New backtest session</h2>
-          <button onClick={onClose} className="text-xl text-[var(--muted)] hover:text-[var(--text)]">
+        <div className="flex items-center justify-between px-6 pb-2 pt-5">
+          <h2 className="text-xl font-extrabold tracking-tight">New session</h2>
+          <button
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"
+          >
             ✕
           </button>
         </div>
 
-        <div className="grid flex-1 grid-cols-2 gap-6 overflow-y-auto px-6 py-5 text-sm">
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-3 text-sm">
           {/* Account */}
-          <section className="flex flex-col gap-3">
-            <Title>Account</Title>
-            <div className="grid grid-cols-5 gap-1">
-              {PLANS.map((p) => (
-                <button
-                  key={p.id}
-                  title={p.blurb}
-                  onClick={() => set({ plan: p.id, size: p.id === "pro" && account.size === 25 ? 50 : account.size })}
-                  className={`rounded-lg border py-1.5 text-xs ${account.plan === p.id ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"}`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-            <p className="-mt-1 text-xs text-[var(--muted)]">{PLANS.find((p) => p.id === account.plan)!.blurb}</p>
-
-            {account.plan === "custom" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <Num label="Starting balance" value={account.customBalance} onChange={(customBalance) => set({ customBalance })} />
-                <Num label="Profit target (0 = none)" value={account.customTarget} onChange={(customTarget) => set({ customTarget })} />
-                <Num label="Max loss, trailing (0 = none)" value={account.customMaxLoss} onChange={(customMaxLoss) => set({ customMaxLoss })} />
-                <Num label="Daily loss limit (0 = none)" value={account.customDailyLoss} onChange={(customDailyLoss) => set({ customDailyLoss })} />
+          <Field
+            label="Account"
+            open={open === "account"}
+            onToggle={() => toggleOpen("account")}
+            value={account ? planName({ ...account, stage: "evaluation" }).replace("Lucid ", "").replace(" · Evaluation", "") : null}
+            placeholder="Choose an account"
+          >
+            {PLANS.map((plan) => (
+              <div key={plan.id} className="pb-1">
+                <div className="px-3 pb-1 pt-2 text-[11px] font-semibold text-[var(--muted)]">{plan.name}</div>
+                {plan.id === "custom" ? (
+                  <Option selected={account?.plan === "custom"} onClick={() => pickAccount("custom", 50)} title="Custom" sub={plan.blurb} />
+                ) : (
+                  ACCOUNT_SIZES.filter((size) => plan.id !== "pro" || size !== 25).map((size) => {
+                    const r = resolveRules({ ...defaultAccountConfig(), plan: plan.id, size, stage: plan.id === "direct" ? "funded" : "evaluation" });
+                    return (
+                      <Option
+                        key={size}
+                        selected={account?.plan === plan.id && account.size === size}
+                        onClick={() => pickAccount(plan.id, size)}
+                        title={`${plan.name} ${size}K`}
+                        sub={`${r.profitTarget !== null ? `${money(r.profitTarget)} target · ` : ""}${money(r.maxLoss)} max loss${r.dailyLoss !== null ? ` · ${money(r.dailyLoss)} daily` : ""}`}
+                      />
+                    );
+                  })
+                )}
               </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-4 gap-1">
-                  {ACCOUNT_SIZES.filter((s) => account.plan !== "pro" || s !== 25).map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => set({ size: s })}
-                      className={`rounded-lg border py-1.5 font-semibold ${account.size === s ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]"}`}
-                    >
-                      ${s}K
-                    </button>
-                  ))}
+            ))}
+          </Field>
+
+          {account && (
+            <div className="fade-up -mt-1 flex flex-col gap-2">
+              {account.plan === "custom" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Num label="Starting balance" value={account.customBalance} onChange={(customBalance) => set({ customBalance })} />
+                  <Num label="Profit target (0 = none)" value={account.customTarget} onChange={(customTarget) => set({ customTarget })} />
+                  <Num label="Max loss, trailing (0 = none)" value={account.customMaxLoss} onChange={(customMaxLoss) => set({ customMaxLoss })} />
+                  <Num label="Daily loss limit (0 = none)" value={account.customDailyLoss} onChange={(customDailyLoss) => set({ customDailyLoss })} />
                 </div>
-                {account.plan !== "direct" && (
-                  <div className="grid grid-cols-2 gap-1">
-                    {(["evaluation", "funded"] as const).map((st) => (
-                      <button
-                        key={st}
-                        onClick={() => set({ stage: st })}
-                        className={`rounded-lg border py-1.5 text-xs capitalize ${account.stage === st ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]"}`}
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {account.plan !== "direct" && (
-                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                    <input type="checkbox" checked={account.dll} onChange={(e) => set({ dll: e.target.checked })} className="accent-[var(--accent)]" />
-                    Daily loss limit
-                  </label>
-                )}
-                {account.plan === "daily" && (
-                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                    Drawdown
-                    <select
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {account.plan !== "direct" && (
+                    <Seg
+                      value={account.stage}
+                      options={[
+                        ["evaluation", "Evaluation"],
+                        ["funded", "Funded"],
+                      ]}
+                      onChange={(stage) => set({ stage })}
+                    />
+                  )}
+                  {account.plan === "daily" && (
+                    <Seg
                       value={account.drawdown}
-                      onChange={(e) => set({ drawdown: e.target.value as AccountConfig["drawdown"] })}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5"
-                    >
-                      <option value="eod">End-of-day trailing</option>
-                      <option value="intraday">Intraday trailing</option>
-                    </select>
-                  </label>
-                )}
-              </>
-            )}
-
-            <div className="rounded-xl bg-[var(--bg)] p-3 text-xs">
-              <div className="mb-1 font-medium">{rules.title}</div>
-              <Rule label="Starting balance" value={money(rules.startBalance)} />
-              {rules.profitTarget !== null && <Rule label="Profit target" value={money(rules.profitTarget)} />}
-              {rules.drawdown !== "none" && (
-                <Rule label={`Max loss (${rules.drawdown === "intraday" ? "intraday" : "end-of-day"} trailing)`} value={money(rules.maxLoss)} />
-              )}
-              {rules.dailyLoss !== null && <Rule label="Daily loss limit (soft)" value={money(rules.dailyLoss)} />}
-              {rules.consistencyToPass !== null && <Rule label="Consistency to pass" value={`${Math.round(rules.consistencyToPass * 100)}%`} />}
-              {rules.consistencyForPayout !== null && <Rule label="Consistency for payouts" value={`${Math.round(rules.consistencyForPayout * 100)}%`} />}
-              {isFinite(rules.maxMinis) && <Rule label="Max size" value={`${rules.maxMinis} minis / ${rules.maxMinis * 10} micros`} />}
-              {rules.flatAt1645 && <Rule label="Flat by" value="4:45 PM ET" />}
-              <Rule label="Commission" value="$1.75 mini · $0.50 micro / side" />
-            </div>
-          </section>
-
-          {/* Markets & replay */}
-          <section className="flex flex-col gap-3">
-            <Title>Markets (up to 4 charts)</Title>
-            <div className="flex flex-wrap gap-1">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.label}
-                  onClick={() => setSymbols(p.symbols)}
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
-                    p.symbols.join() === symbols.join() ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-col gap-2">
-              {INSTRUMENT_GROUPS.map((g) => (
-                <div key={g}>
-                  <div className="mb-1 text-[11px] uppercase tracking-wide text-[var(--muted)]">{g}</div>
-                  <div className="flex flex-wrap gap-1">
-                    {INSTRUMENTS.filter((i) => i.group === g).map((i) => {
-                      const on = symbols.includes(i.symbol);
-                      return (
-                        <button
-                          key={i.symbol}
-                          title={i.name}
-                          onClick={() => toggle(i.symbol)}
-                          className={`rounded-lg border px-2 py-1 text-xs ${on ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]" : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"}`}
-                        >
-                          {i.symbol}
-                        </button>
-                      );
-                    })}
-                  </div>
+                      options={[
+                        ["eod", "End-of-day"],
+                        ["intraday", "Intraday"],
+                      ]}
+                      onChange={(drawdown) => set({ drawdown })}
+                    />
+                  )}
+                  {account.plan !== "direct" && (
+                    <Seg
+                      value={account.dll ? "on" : "off"}
+                      options={[
+                        ["on", "Daily limit"],
+                        ["off", "No daily limit"],
+                      ]}
+                      onChange={(v) => set({ dll: v === "on" })}
+                    />
+                  )}
                 </div>
-              ))}
+              )}
             </div>
-            <div className="text-xs text-[var(--muted)]">
-              Charts: {symbols.map((s) => `${s} (${instrument(s).name})`).join(", ") || "none"}
-            </div>
+          )}
 
-            <Title>Timeframe</Title>
-            <div className="flex flex-wrap gap-1">
-              {TIMEFRAMES.map((iv) => (
-                <button
-                  key={iv}
-                  onClick={() => setInterval(iv)}
-                  className={`rounded-lg border px-2 py-1 text-xs ${interval === iv ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]"}`}
-                >
-                  {intervalLabel(iv)}
-                </button>
-              ))}
-            </div>
-            <p className="-mt-1 text-[11px] text-[var(--muted)]">You can change it, and each chart&apos;s market, at any time.</p>
+          {/* Markets */}
+          <Field
+            label="Markets"
+            hint="up to 4"
+            open={open === "markets"}
+            onToggle={() => toggleOpen("markets")}
+            value={symbols.length ? symbols.map((s) => s.replace("1!", "")).join(" · ") : null}
+            placeholder="Choose markets"
+          >
+            {INSTRUMENT_GROUPS.map((g) => (
+              <div key={g} className="pb-1">
+                <div className="px-3 pb-1 pt-2 text-[11px] font-semibold text-[var(--muted)]">{g}</div>
+                {INSTRUMENTS.filter((i) => i.group === g && !i.micro).map((i) => {
+                  const on = symbols.includes(i.symbol);
+                  return (
+                    <Option
+                      key={i.symbol}
+                      selected={on}
+                      disabled={!on && symbols.length >= 4}
+                      onClick={() => toggle(i.symbol)}
+                      title={i.symbol.replace("1!", "")}
+                      sub={i.name}
+                      check
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </Field>
 
-            <Title>Start (New York time)</Title>
+          {/* Start */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[var(--muted)]">Start · New York time</span>
             <div className="flex gap-2">
               <input
                 type="datetime-local"
                 value={start}
                 max={toLocalInput(openedAt - DAY, NY)}
                 onChange={(e) => setStart(e.target.value)}
-                className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 outline-none focus:border-[var(--accent)]"
+                className="h-11 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 font-semibold outline-none transition-colors focus:border-[var(--muted)]"
               />
-              <button onClick={random} className="rounded-lg border border-[var(--border)] px-3 text-xs hover:bg-[var(--hover)]" title="A random weekday">
-                🎲 Random
+              <button
+                onClick={random}
+                className="rounded-xl bg-[var(--hover)] px-4 text-xs font-semibold transition-colors hover:bg-[var(--panel-2)]"
+                title="A random weekday"
+              >
+                Random
               </button>
             </div>
             <div className="flex flex-wrap gap-1">
               {[
                 ["Last week", 7],
                 ["2 weeks ago", 14],
-                ["3 weeks ago", 21],
-                ["2 months ago", 60],
+                ["1 month ago", 30],
                 ["6 months ago", 182],
                 ["1 year ago", 365],
               ].map(([label, d]) => (
                 <button
                   key={label}
                   onClick={() => setStart(toLocalInput(nyMorning(d as number), NY))}
-                  className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+                  className="rounded-full bg-[var(--bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] transition-colors hover:text-[var(--text)]"
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <div className={`rounded-xl p-2 text-xs ${detail === "1-minute" ? "bg-[#30d15818] text-[#30d158]" : "bg-[#f7a60018] text-[#f7c46c]"}`}>
-              Bar detail at this date: <b>{detail}</b>.{" "}
-              {anyFutures
-                ? "Free futures data has 1-minute bars for the last 4 weeks, 5-minute for 2 months, hourly for 2 years and daily before that. Fills are only as fine as that."
-                : "Crypto has 1-minute bars for its whole history."}
-            </div>
+          </div>
 
-            <Title>Name</Title>
+          {/* Name */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[var(--muted)]">Name · optional</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={autoName}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 outline-none focus:border-[var(--accent)]"
+              placeholder={autoName || "Named after the markets and account"}
+              className="h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 font-semibold outline-none transition-colors placeholder:font-medium placeholder:text-[var(--muted)] focus:border-[var(--muted)]"
             />
-          </section>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-[var(--border)] px-6 py-4">
-          {problem && <span className="text-xs text-[#ff6961]">{problem}</span>}
-          <button onClick={onClose} className="ml-auto rounded-xl border border-[var(--border)] px-4 py-2 text-sm hover:bg-[var(--hover)]">
-            Cancel
-          </button>
+        <div className="flex flex-col gap-2 px-6 pb-6 pt-3">
           <button
             disabled={!!problem}
             onClick={() =>
-              onCreate(createSession({ name: name.trim() || autoName, account, startTime, symbols, interval }))
+              account && onCreate(createSession({ name: name.trim() || autoName, account, startTime, symbols, interval: DEFAULT_INTERVAL }))
             }
-            className="btn-primary disabled:opacity-40"
+            className="btn-primary h-11 w-full text-[15px] disabled:opacity-35"
           >
             Start session
           </button>
+          <span className="h-4 text-center text-xs text-[var(--muted)]">{problem}</span>
         </div>
       </div>
     </div>
   );
 }
 
-function Title({ children }: { children: React.ReactNode }) {
-  return <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{children}</h3>;
+/** A field that rolls open into a scrollable list of choices. */
+function Field({
+  label,
+  hint,
+  value,
+  placeholder,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  value: string | null;
+  placeholder: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold text-[var(--muted)]">
+        {label}
+        {hint && <span className="font-medium opacity-70"> · {hint}</span>}
+      </span>
+      <div className={`overflow-hidden rounded-2xl border bg-[var(--bg)] transition-colors ${open ? "border-[var(--muted)]" : "border-[var(--border)]"}`}>
+        <button onClick={onToggle} className="flex h-11 w-full items-center justify-between gap-2 px-3 text-left">
+          <span className={`truncate font-semibold ${value ? "" : "text-[var(--muted)]"}`}>{value ?? placeholder}</span>
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            className={`shrink-0 text-[var(--muted)] transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          >
+            <path d="M3 4.5l3 3 3-3" />
+          </svg>
+        </button>
+        <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="max-h-64 overflow-y-auto border-t border-[var(--border)] px-1 pb-1">{children}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-function Rule({ label, value }: { label: string; value: string }) {
+function Option({
+  title,
+  sub,
+  selected,
+  disabled,
+  check,
+  onClick,
+}: {
+  title: string;
+  sub: string;
+  selected: boolean;
+  disabled?: boolean;
+  check?: boolean;
+  onClick: () => void;
+}) {
   return (
-    <div className="flex justify-between gap-2 py-0.5">
-      <span className="text-[var(--muted)]">{label}</span>
-      <span className="tabular-nums">{value}</span>
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors disabled:opacity-35 ${
+        selected ? "bg-[var(--hover)]" : "hover:bg-[var(--hover)]"
+      }`}
+    >
+      {check && (
+        <span
+          className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
+            selected ? "border-[var(--text)] bg-[var(--text)] text-[var(--bg)]" : "border-[var(--border)]"
+          }`}
+        >
+          {selected && (
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2.5 6.2l2.4 2.4 4.6-5" />
+            </svg>
+          )}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="block truncate text-[11px] text-[var(--muted)]">{sub}</span>
+      </span>
+      {!check && selected && (
+        <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+          <path d="M2.5 6.2l2.4 2.4 4.6-5" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex rounded-xl bg-[var(--bg)] p-0.5">
+      {options.map(([v, label]) => (
+        <button
+          key={v}
+          onClick={() => onChange(v)}
+          className={`rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-all ${
+            value === v ? "bg-[var(--panel-2)] text-[var(--text)] shadow-[0_1px_4px_rgba(0,0,0,0.35)]" : "text-[var(--muted)] hover:text-[var(--text)]"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

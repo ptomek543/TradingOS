@@ -24,6 +24,8 @@ export type Session = {
   stochs: StochConfig[];
   /** Drawings by symbol, kept with the session (levels belong to its dates). */
   drawings?: Record<string, Drawing[]>;
+  /** The evaluation this session passed before it became a funded account. */
+  evaluation?: { title: string; passedAt: number; ledger: Ledger };
 };
 
 const newId = () => Math.random().toString(36).slice(2, 10);

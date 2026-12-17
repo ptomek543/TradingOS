@@ -52,6 +52,9 @@ const isPosition = (t: DrawTool) => t === "long" || t === "short";
  * and handles mouse input (place, select, drag, delete). Points are stored as
  * bar time + price, so drawings survive timeframe changes.
  */
+/** Line tools that Shift straightens (flat or upright). */
+const STRAIGHT = new Set<DrawTool>(["trendline", "ray", "arrow", "channel", "fib", "measure"]);
+
 export class DrawingLayer implements ISeriesPrimitive<Time> {
   drawings: Drawing[] = [];
   selectedId: string | null = null;
@@ -290,7 +293,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       e.stopPropagation();
       e.preventDefault();
       if (this.draft) {
-        this.placeNext(p);
+        this.placeNext(p, e.shiftKey);
         return;
       }
       const pt = this.toPoint(p, true);
@@ -345,8 +348,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private onMove(e: MouseEvent) {
     const p = this.pos(e);
     if (this.draft) {
-      const pt = this.toPoint(p, true);
-      if (pt) this.draft.points[this.draft.points.length - 1] = pt;
+      let pt = this.toPoint(p, true);
+      const n = this.draft.points.length;
+      if (pt && e.shiftKey && STRAIGHT.has(this.draft.tool) && n === 2) pt = this.straighten(pt, this.draft.points[n - 2], p);
+      if (pt) this.draft.points[n - 1] = pt;
       this.redraw();
       return;
     }
@@ -355,7 +360,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       this.drawings = this.drawings.map((d) => {
         if (d.id !== drag.id) return d;
         if (drag.kind === "handle") {
-          const pt = this.toPoint(p, true);
+          let pt = this.toPoint(p, true);
+          if (pt && e.shiftKey && STRAIGHT.has(d.tool) && drag.index < 2) pt = this.straighten(pt, d.points[1 - drag.index], p);
           return pt ? this.applyHandle(d, drag.index, pt) : d;
         }
         const dx = p.x - drag.start.x;
@@ -377,7 +383,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       const p = this.pos(e);
       // Press-drag-release places the first segment; a plain click waits for the next click.
       if (this.draft.points.length === 2 && Math.hypot(p.x - this.draftStart.x, p.y - this.draftStart.y) > 5) {
-        this.placeNext(p);
+        this.placeNext(p, e.shiftKey);
       }
       return;
     }
@@ -408,10 +414,12 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   /** Fixes the point under the mouse; finishes once the tool has all its points. */
-  private placeNext(p: XY) {
+  private placeNext(p: XY, shift = false) {
     const d = this.draft;
     if (!d) return;
-    const pt = this.toPoint(p, true);
+    let pt = this.toPoint(p, true);
+    const n = d.points.length;
+    if (pt && shift && STRAIGHT.has(d.tool) && n === 2) pt = this.straighten(pt, d.points[0], p);
     if (pt) d.points[d.points.length - 1] = pt;
     if (d.points.length < toolInfo(d.tool).clicks) {
       d.points.push({ ...d.points[d.points.length - 1] });
@@ -449,12 +457,24 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     pane?.querySelectorAll("canvas").forEach((el) => (el.style.cursor = c));
   }
 
+  /** Selects a drawing (a new chart picking up the previous one's selection). */
+  selectDrawing(id: string | null) {
+    this.select(id && this.drawings.some((d) => d.id === id) ? id : null);
+  }
+
   /** The drawing under a mouse event, if any. */
   drawingAt(e: MouseEvent): Drawing | null {
     const p = this.pos(e);
     if (!this.inPane(p)) return null;
     const hit = this.pick(p);
     return hit ? (this.drawings.find((d) => d.id === hit.id) ?? null) : null;
+  }
+
+  /** With Shift held: the point lined up with `anchor`, flat (same price) or upright (same time), whichever is nearer. */
+  private straighten(pt: Point, anchor: Point, at: XY): Point {
+    const a = this.toXY(anchor);
+    if (!a) return pt;
+    return Math.abs(at.x - a.x) >= Math.abs(at.y - a.y) ? { ...pt, price: anchor.price } : { ...pt, time: anchor.time };
   }
 
   // --- Hit testing -----------------------------------------------------------

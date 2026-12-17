@@ -89,7 +89,7 @@ const base: DrawStyle = {
 };
 
 export const DEFAULT_TOOL_STYLES: Record<DrawTool, DrawStyle> = {
-  trendline: { ...base },
+  trendline: { ...base, color: "#000000" },
   ray: { ...base },
   hray: { ...base, color: "#f7a600", width: 1 },
   hline: { ...base, color: "#f7a600", width: 1 },

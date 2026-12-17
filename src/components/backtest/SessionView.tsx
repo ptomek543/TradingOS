@@ -24,6 +24,7 @@ import { MAX_STOCHS, defaultStoch, presetStochs, usePersistentState, type StochC
 import { AccountPanel } from "./AccountPanel";
 import { PositionPopup, defaultRisk, type RiskSetting } from "./PositionPopup";
 import { ReplayControls, nextNyTime, nextSessionOpen } from "./ReplayControls";
+import { Celebration } from "./Celebration";
 import { StatBoxes } from "./StatBoxes";
 import { TradesPanel } from "./TradesPanel";
 
@@ -342,6 +343,8 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
   const multi = layout.cells.length > 1;
   const h = undo[symbol];
   const statusKey = ledger.status === "active" ? null : `${ledger.status}:${ledger.statusText}`;
+  // A passed evaluation celebrates and moves on to the funded account.
+  const canFund = ledger.status === "passed" && session.account.stage === "evaluation" && session.account.plan !== "direct" && session.account.plan !== "custom";
 
   return (
     <div className="flex h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
@@ -610,7 +613,20 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
         </div>
       )}
 
-      {statusKey && dismissed !== statusKey && (
+      {statusKey && dismissed !== statusKey && canFund && (
+        <Celebration
+          ledger={ledger}
+          title={rules.title}
+          startBalance={rules.startBalance}
+          onFunded={() => {
+            setDismissed(statusKey);
+            runner.goFunded();
+            flash("You're funded. Good luck!", "ok");
+          }}
+          onClose={() => setDismissed(statusKey)}
+        />
+      )}
+      {statusKey && dismissed !== statusKey && !canFund && (
         <StatusDialog
           ledger={ledger}
           onClose={() => setDismissed(statusKey)}

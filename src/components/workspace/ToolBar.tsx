@@ -30,7 +30,7 @@ const MAGNET_LABEL: Record<MagnetMode, string> = {
   strong: "Strong magnet: always snaps to open/high/low/close",
 };
 
-/** Left drawing toolbar, grouped like TradingView's (a group's arrow opens its tools). */
+/** Left drawing dock: a floating capsule of tools; a group's dot opens the rest of its tools. */
 export function ToolBar(p: Props) {
   const [flyout, setFlyout] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -40,15 +40,17 @@ export function ToolBar(p: Props) {
     const onDown = (e: MouseEvent) => {
       if (!navRef.current?.contains(e.target as Node)) setFlyout(null);
     };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFlyout(null);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [flyout]);
 
   return (
-    <nav
-      ref={navRef}
-      className="relative flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-visible border-r border-[var(--border)] bg-[var(--panel)] py-2"
-    >
+    <nav ref={navRef} className="dock card relative z-30 flex w-[52px] shrink-0 flex-col items-center gap-0.5 self-start p-1.5">
       <ToolButton label="Cursor" active={p.tool === null} onClick={() => p.onTool(null)}>
         <CursorIcon />
       </ToolButton>
@@ -58,33 +60,34 @@ export function ToolBar(p: Props) {
         const current = g.tools.includes(p.tool as DrawTool) ? (p.tool as DrawTool) : (p.groupPicks[g.id] ?? g.tools[0]);
         const info = toolInfo(current);
         const active = p.tool !== null && g.tools.includes(p.tool);
+        const more = g.tools.length > 1;
         return (
           <div key={g.id} className="relative">
             <ToolButton
-              label={`${info.label}${info.hint ? ` (${info.hint})` : info.clicks === 2 ? " (click twice, or drag)" : ""}`}
+              label={info.label}
+              hint={info.hint ?? (info.clicks === 2 ? "Click twice, or drag" : undefined)}
               active={active}
               onClick={() => p.onTool(p.tool === current ? null : current)}
+              onContextMenu={more ? () => setFlyout(flyout === g.id ? null : g.id) : undefined}
             >
-              <span className="flex" style={{ color: active ? undefined : (p.toolStyles[current]?.color ?? undefined) }}>
-                <ToolIcon tool={current} />
-              </span>
+              <ToolIcon tool={current} />
             </ToolButton>
-            {g.tools.length > 1 && (
+            {more && (
               <button
-                title={`More ${g.label.toLowerCase()}`}
+                title={`All ${g.label.toLowerCase()}`}
                 onClick={() => setFlyout(flyout === g.id ? null : g.id)}
-                className={`absolute -right-1 bottom-0.5 flex h-4 w-3 items-center justify-center text-[var(--muted)] transition-transform hover:scale-125 hover:text-[var(--text)] ${
-                  flyout === g.id ? "text-[var(--accent)]" : ""
+                className={`absolute -right-0.5 top-1/2 flex h-5 w-2.5 -translate-y-1/2 items-center justify-center rounded-full transition-all hover:bg-[var(--hover)] ${
+                  flyout === g.id ? "opacity-100" : "opacity-60 hover:opacity-100"
                 }`}
               >
-                <svg viewBox="0 0 6 6" width={6} height={6} fill="currentColor" aria-hidden>
-                  <path d="M6 0V6H0Z" />
+                <svg viewBox="0 0 4 8" width={4} height={8} fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" aria-hidden>
+                  <path d="M1 1l2 3-2 3" />
                 </svg>
               </button>
             )}
             {flyout === g.id && (
-              <div className="tool-flyout fixed z-50 ml-11 -mt-9 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel)] py-1 text-sm shadow-2xl">
-                <div className="px-3 pb-1 pt-1 text-[11px] uppercase tracking-wide text-[var(--muted)]">{g.label}</div>
+              <div className="glass pop-in absolute left-[calc(100%+12px)] top-0 z-50 w-56 rounded-2xl border border-[var(--border)] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.5)]">
+                <div className="px-2.5 pb-1 pt-1 text-[11px] font-semibold text-[var(--muted)]">{g.label}</div>
                 {g.tools.map((t) => (
                   <button
                     key={t}
@@ -93,13 +96,11 @@ export function ToolBar(p: Props) {
                       p.onTool(t);
                       setFlyout(null);
                     }}
-                    className={`tool-btn flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[var(--hover)] ${
-                      p.tool === t ? "tool-active text-[var(--accent)]" : ""
+                    className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-[13px] font-semibold transition-colors ${
+                      p.tool === t ? "bg-[var(--text)] text-[var(--bg)]" : "hover:bg-[var(--hover)]"
                     }`}
                   >
-                    <span className="flex text-[var(--muted)] [.tool-active_&]:text-[var(--accent)]">
-                      <ToolIcon tool={t} />
-                    </span>
+                    <ToolIcon tool={t} />
                     {toolInfo(t).label}
                   </button>
                 ))}
@@ -114,19 +115,21 @@ export function ToolBar(p: Props) {
         <MagnetIcon mode={p.magnet} />
       </ToolButton>
       <ToolButton
-        label={p.stayInDrawingMode ? "Stay in drawing mode: on" : "Stay in drawing mode: off"}
+        label={p.stayInDrawingMode ? "Keep drawing: on" : "Keep drawing: off"}
+        hint="Stay on the tool after each drawing"
         active={p.stayInDrawingMode}
         onClick={() => p.onStayInDrawingMode(!p.stayInDrawingMode)}
       >
         <LockIcon locked={p.stayInDrawingMode} />
       </ToolButton>
-      <ToolButton label="Undo (Ctrl+Z)" active={false} disabled={!p.canUndo} onClick={p.onUndo}>
+      <Divider />
+      <ToolButton label="Undo" hint="Ctrl+Z" active={false} disabled={!p.canUndo} onClick={p.onUndo}>
         <UndoIcon />
       </ToolButton>
-      <ToolButton label="Redo (Ctrl+Y)" active={false} disabled={!p.canRedo} onClick={p.onRedo}>
+      <ToolButton label="Redo" hint="Ctrl+Y" active={false} disabled={!p.canRedo} onClick={p.onRedo}>
         <UndoIcon redo />
       </ToolButton>
-      <ToolButton label={`Remove all drawings on ${p.symbol}`} active={false} onClick={p.onClearDrawings}>
+      <ToolButton label="Remove all drawings" hint={p.symbol.replace("1!", "")} active={false} danger onClick={p.onClearDrawings}>
         <TrashIcon />
       </ToolButton>
     </nav>
@@ -135,31 +138,48 @@ export function ToolBar(p: Props) {
 
 function ToolButton({
   label,
+  hint,
   active,
   disabled,
+  danger,
   onClick,
+  onContextMenu,
   children,
 }: {
   label: string;
+  hint?: string;
   active: boolean;
   disabled?: boolean;
+  danger?: boolean;
   onClick: () => void;
+  onContextMenu?: () => void;
   children: React.ReactNode;
 }) {
   return (
     <button
-      title={label}
+      aria-label={label}
       onClick={onClick}
+      onContextMenu={
+        onContextMenu &&
+        ((e) => {
+          e.preventDefault();
+          onContextMenu();
+        })
+      }
       disabled={disabled}
-      className={`tool-btn relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-30 disabled:hover:bg-transparent ${
-        active ? "tool-active text-[var(--accent)]" : "text-[var(--muted)]"
+      className={`dock-btn group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl disabled:opacity-25 ${
+        active
+          ? "bg-[var(--text)] text-[var(--bg)] shadow-[0_2px_10px_rgba(0,0,0,0.35)]"
+          : `text-[var(--muted)] hover:bg-[var(--hover)] ${danger ? "hover:text-[#ff453a]" : "hover:text-[var(--text)]"}`
       }`}
     >
       {children}
+      <span className="dock-tip">
+        {label}
+        {hint && <span className="ml-1.5 font-medium opacity-55">{hint}</span>}
+      </span>
     </button>
   );
 }
 
-const Divider = () => (
-  <div className="my-1 h-px w-6 shrink-0 bg-gradient-to-r from-transparent via-[var(--border)] to-transparent" />
-);
+const Divider = () => <div className="my-1 h-px w-6 shrink-0 rounded-full bg-[var(--border)]" />;

@@ -465,6 +465,27 @@ export class Runner {
     return this.mutate((l) => engine.takePayout(l, this.rules, amount, this.now));
   }
 
+  /** A passed evaluation becomes the funded account: same date and charts, a fresh funded balance. */
+  goFunded() {
+    const s = this.session;
+    if (s.ledger.status !== "passed" || s.account.stage === "funded" || s.account.plan === "custom") return;
+    this.pause();
+    const passed = { ...s.ledger, orders: [], open: [...s.ledger.open], closed: [...s.ledger.closed] };
+    engine.closeAll(passed, this.now, "end");
+    const account = { ...s.account, stage: "funded" as const };
+    const title = this.rules.title;
+    this.rules = resolveRules(account);
+    this.session = {
+      ...s,
+      account,
+      name: s.name.includes("Evaluation") ? s.name.replace("Evaluation", "Funded") : `${s.name} · Funded`,
+      evaluation: { title, passedAt: this.now, ledger: passed },
+      ledger: { ...engine.newLedger(this.rules, this.now), lastPrice: { ...s.ledger.lastPrice } },
+    };
+    this.persist(true);
+    this.changed();
+  }
+
   /** Back to the session's start date with a fresh account. */
   async restart() {
     this.pause();

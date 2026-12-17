@@ -74,7 +74,10 @@ export function PriceChart(props: Props) {
   const linesRef = useRef<TradeLines | null>(null);
   const remountRef = useRef<(type: ChartType) => void>(() => {});
   const propsRef = useRef(props);
+  /** Zoom and right-edge position, kept when the timeframe (and so the chart) changes. */
+  const viewRef = useRef<View | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedRef = useRef<string | null>(null);
 
   useEffect(() => {
     propsRef.current = props;
@@ -106,7 +109,10 @@ export function PriceChart(props: Props) {
       () => intervalSeconds(feed.interval),
       {
         onCommit: (ds) => propsRef.current.onDrawingsChange(ds),
-        onSelect: setSelectedId,
+        onSelect: (id) => {
+          selectedRef.current = id;
+          setSelectedId(id);
+        },
         onToolDone: () => propsRef.current.onToolDone(),
       },
     );
@@ -121,6 +127,12 @@ export function PriceChart(props: Props) {
     layerRef.current = layer;
     linesRef.current = lines;
     lines.setLines(propsRef.current.tradeLines);
+    // A new chart (new timeframe) starts with the symbol's drawings and the current tool.
+    layer.setDrawings(propsRef.current.drawings);
+    layer.setTool(propsRef.current.tool, propsRef.current.toolStyle);
+    layer.stayInDrawingMode = propsRef.current.stayInDrawingMode;
+    layer.magnet = propsRef.current.magnet;
+    if (selectedRef.current) layer.selectDrawing(selectedRef.current);
 
     const mountSeries = (type: ChartType) => {
       const old = mainRef.current;
@@ -143,9 +155,10 @@ export function PriceChart(props: Props) {
       if (!main) return;
       const t = propsRef.current.theme;
       if (e.type === "reset") {
+        const saved = viewRef.current;
         main.series.setData(toItems(main.type, feed.data, t, feed.interval));
         volume.setData(feed.data.map((c) => toVolume(c, t, feed.interval)));
-        const range = initialRange(feed.data.length);
+        const range = (saved && restoreView(saved, feed.data)) ?? initialRange(feed.data.length);
         if (range) chart.timeScale().setVisibleLogicalRange(range);
         layer.redraw();
         propsRef.current.onBar?.(feed.data.at(-1) ?? null);
@@ -160,6 +173,14 @@ export function PriceChart(props: Props) {
       }
     };
     const stopFeed = feed.listen(onFeed);
+    // Remember the view as the user scrolls and zooms.
+    const rememberView = (r: { from: number; to: number } | null) => {
+      const n = feed.data.length;
+      if (!r || !n) return;
+      const at = Math.min(n - 1, Math.max(0, Math.round(r.to)));
+      viewRef.current = { count: r.to - r.from, gap: r.to - (n - 1), endTime: feed.data[at].time };
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(rememberView);
     // A feed that already has bars (switching to or from bar replay) won't send a reset.
     if (feed.data.length) onFeed({ type: "reset" });
 
@@ -476,6 +497,24 @@ function lastIndexOf(data: Candle[], time: number) {
 }
 
 /** Index of the last bar starting at or before `time`. */
+type View = {
+  /** Bars across the chart (the zoom). */
+  count: number;
+  /** Bars of empty space right of the last bar; negative when scrolled back into history. */
+  gap: number;
+  /** Time of the bar at the right edge, for a chart scrolled back. */
+  endTime: number;
+};
+
+/** The same zoom and right-edge space on new data (another timeframe). */
+function restoreView(v: View, data: Candle[]) {
+  const n = data.length;
+  if (!n) return null;
+  const count = Math.max(10, v.count);
+  const to = v.gap >= -2 ? n - 1 + v.gap : Math.max(count / 2, barAtOrBefore(data, v.endTime));
+  return { from: to - count, to };
+}
+
 function barAtOrBefore(data: Candle[], time: number) {
   let lo = 0;
   let hi = data.length - 1;
