@@ -36,15 +36,11 @@ type Props = {
   onToolStyleChange: (tool: DrawTool, style: DrawStyle) => void;
   tradeLines: TradeLine[];
   tradeLineEvents: TradeLineEvents;
-  onContextMenu: (price: number, x: number, y: number) => void;
-  onPositionOrder: (d: Drawing) => void;
-  /** Quick market orders with the ticket's size, stop and target. */
-  onQuickTrade: (side: "buy" | "sell") => void;
-  quickSize: string;
+  onPositionOrder: (d: Drawing, x: number, y: number) => void;
   lastPrice: number | undefined;
 };
 
-/** One chart in the grid: symbol picker, OHLC legend and quick buy/sell. */
+/** One chart in the grid: symbol picker and OHLC legend. */
 export function ChartCell(p: Props) {
   const [bar, setBar] = useState<Candle | null>(null);
   const [picking, setPicking] = useState(false);
@@ -59,18 +55,18 @@ export function ChartCell(p: Props) {
   return (
     <div
       onMouseDownCapture={p.onActivate}
-      className={`relative min-h-0 min-w-0 ${p.multi ? "border border-[var(--border)]" : ""} ${
-        p.multi && p.active ? "!border-[var(--accent)]" : ""
+      className={`card relative min-h-0 min-w-0 overflow-hidden transition-shadow duration-300 ${
+        p.multi && p.active ? "card-active" : ""
       }`}
     >
-      <div className="absolute left-3 top-2 z-10 flex flex-col items-start gap-1.5 text-sm">
+      <div className="absolute left-3 top-2 z-10 flex flex-col items-start gap-1.5 whitespace-nowrap text-[13px]">
         <div className="flex items-baseline gap-3">
           <button
             onClick={() => setPicking((v) => !v)}
             title="Change symbol"
-            className="rounded px-1 font-semibold hover:bg-[var(--hover)]"
+            className="rounded-lg px-1.5 py-0.5 font-bold transition-colors hover:bg-[var(--hover)]"
           >
-            {p.cell.symbol} <span className="text-[10px] text-[var(--muted)]">▾</span>
+            {p.cell.symbol.replace("1!", "")} <span className="text-[10px] text-[var(--muted)]">▾</span>
           </button>
           <span className="pointer-events-none text-[var(--muted)]">
             {intervalLabel(p.cell.interval)} · {inst.name}
@@ -85,7 +81,6 @@ export function ChartCell(p: Props) {
             </span>
           )}
         </div>
-        <QuickTrade price={p.lastPrice} symbol={p.cell.symbol} size={p.quickSize} onTrade={p.onQuickTrade} />
         {picking && (
           <SymbolMenu
             current={p.cell.symbol}
@@ -119,46 +114,8 @@ export function ChartCell(p: Props) {
         onBar={setBar}
         tradeLines={p.tradeLines}
         tradeLineEvents={p.tradeLineEvents}
-        onContextMenu={p.onContextMenu}
         onPositionOrder={p.onPositionOrder}
       />
-    </div>
-  );
-}
-
-function QuickTrade({
-  price,
-  symbol,
-  size,
-  onTrade,
-}: {
-  price: number | undefined;
-  symbol: string;
-  size: string;
-  onTrade: (side: "buy" | "sell") => void;
-}) {
-  const px = price === undefined ? "—" : formatPrice(price, symbol);
-  return (
-    <div className="flex h-8 overflow-hidden rounded text-xs shadow">
-      <button
-        onClick={() => onTrade("sell")}
-        title="Sell at market with the order ticket's size, stop and target (Alt+Shift+Q)"
-        className="flex flex-col items-start justify-center bg-[#f23645] px-2.5 leading-tight text-white hover:brightness-110"
-      >
-        <span className="font-semibold tabular-nums">{px}</span>
-        <span className="text-[10px] opacity-80">SELL</span>
-      </button>
-      <span className="flex min-w-9 items-center justify-center bg-[var(--panel)] px-2 tabular-nums" title="Size from the order ticket">
-        {size}
-      </span>
-      <button
-        onClick={() => onTrade("buy")}
-        title="Buy at market with the order ticket's size, stop and target (Alt+Q)"
-        className="flex flex-col items-end justify-center bg-[#2962ff] px-2.5 leading-tight text-white hover:brightness-110"
-      >
-        <span className="font-semibold tabular-nums">{px}</span>
-        <span className="text-[10px] opacity-80">BUY</span>
-      </button>
     </div>
   );
 }
@@ -184,7 +141,7 @@ export function SymbolMenu({
   return (
     <div
       ref={ref}
-      className="absolute left-0 top-7 z-30 max-h-[70vh] w-72 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--panel)] py-1 shadow-2xl"
+      className="absolute left-0 top-7 z-30 max-h-[70vh] w-72 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] py-1 shadow-2xl"
     >
       {INSTRUMENT_GROUPS.map((g) => (
         <div key={g}>
@@ -215,7 +172,7 @@ export function SymbolMenu({
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
           placeholder="Other crypto pair, e.g. ADAUSDT"
-          className="w-full rounded bg-[var(--hover)] px-2 py-1 text-sm uppercase outline-none ring-[var(--accent)] focus:ring-1"
+          className="w-full rounded-lg bg-[var(--hover)] px-2 py-1 text-sm uppercase outline-none ring-[var(--accent)] focus:ring-1"
         />
       </form>
     </div>

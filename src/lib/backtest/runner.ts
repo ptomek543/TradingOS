@@ -2,6 +2,7 @@
 
 import type { BarFeed, FeedEvent, FeedNotice } from "../market/feed";
 import { isFutures } from "../market/futures";
+import { dataSymbol } from "../market/instruments";
 import { bucketStart, bucketizeFor } from "../market/sessions";
 import { intervalLabel, intervalSeconds, type Candle, type Interval } from "../market/types";
 import { resolveRules, type Rules } from "./accounts";
@@ -145,6 +146,7 @@ export class Runner {
   private timer?: ReturnType<typeof setTimeout>;
   private saveTimer?: ReturnType<typeof setTimeout>;
   private busy = false;
+  private loadedCells = "";
   private disposed = false;
 
   constructor(
@@ -192,7 +194,12 @@ export class Runner {
   update(patch: Partial<Session>) {
     this.session = { ...this.session, ...patch };
     if (patch.account) this.rules = resolveRules(this.session.account);
-    if (patch.layout) void this.prepare();
+    // Only new markets or timeframes need bars; picking the active chart doesn't.
+    const cellsKey = (s: Session) => s.layout.cells.map((c) => `${c.symbol}|${c.interval}`).join();
+    if (patch.layout && cellsKey(this.session) !== this.loadedCells) {
+      this.loadedCells = cellsKey(this.session);
+      void this.prepare();
+    }
     this.persist(true);
     this.changed();
   }
@@ -411,6 +418,8 @@ export class Runner {
 
   placeOrder(req: engine.OrderRequest) {
     return this.mutate((l) => {
+      // A micro traded off its mini's chart starts at the mini's price.
+      l.lastPrice[req.symbol] ??= l.lastPrice[dataSymbol(req.symbol)];
       const err = engine.placeOrder(l, this.rules, req, this.now);
       if (!err) engine.checkPass(l, this.rules, this.now);
       return err;
@@ -471,6 +480,7 @@ export class Runner {
   /** Starts (or, after dispose, restarts) the runner: loads the bars around the clock. */
   start() {
     this.disposed = false;
+    this.loadedCells = this.session.layout.cells.map((c) => `${c.symbol}|${c.interval}`).join();
     void this.prepare();
   }
 

@@ -74,7 +74,7 @@ export function Button({
   return (
     <button
       {...props}
-      className={`rounded border px-4 py-1.5 text-sm disabled:opacity-40 ${
+      className={`rounded-lg border px-4 py-1.5 text-sm disabled:opacity-40 ${
         primary
           ? "border-transparent bg-[var(--text)] font-medium text-[var(--panel)] hover:opacity-90"
           : "border-[var(--border)] hover:bg-[var(--hover)]"
@@ -117,7 +117,7 @@ export function ColorInput({
   return (
     <label
       title={title}
-      className="relative flex h-8 w-10 cursor-pointer items-center justify-center rounded border border-[var(--border)] hover:bg-[var(--hover)]"
+      className="relative flex h-8 w-10 cursor-pointer items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--hover)]"
     >
       <span className="h-5 w-6 rounded-sm border border-black/30" style={{ background: value }} />
       <input
@@ -157,7 +157,7 @@ export function NumberInput({
         if (e.target.value === "" || Number.isNaN(v)) return;
         onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v)));
       }}
-      className={`${className} rounded border border-[var(--border)] bg-transparent px-2 py-1.5 text-sm outline-none focus:border-[var(--accent)]`}
+      className={`${className} rounded-lg border border-[var(--border)] bg-transparent px-2 py-1.5 text-sm outline-none focus:border-[var(--accent)]`}
     />
   );
 }
@@ -181,7 +181,7 @@ export function Select<T extends string | number>({
         const o = options.find((o) => String(o.value) === e.target.value);
         if (o) onChange(o.value);
       }}
-      className="h-8 rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 text-sm outline-none"
+      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-1.5 text-sm outline-none"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>

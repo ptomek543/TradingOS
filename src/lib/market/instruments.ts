@@ -102,3 +102,19 @@ export function commissionFor(inst: Instrument, qty: number, price: number, perS
 
 /** Contracts counted against a prop limit, in minis (10 micros = 1 mini). */
 export const miniEquivalent = (inst: Instrument, qty: number) => (inst.micro ? qty / 10 : qty);
+
+/** Micro contract of a mini future (same index, a tenth of the size). */
+const MICROS: Record<string, string> = {
+  "NQ1!": "MNQ1!",
+  "ES1!": "MES1!",
+  "YM1!": "MYM1!",
+  "RTY1!": "M2K1!",
+  "GC1!": "MGC1!",
+  "CL1!": "MCL1!",
+};
+const MINIS = Object.fromEntries(Object.entries(MICROS).map(([mini, micro]) => [micro, mini]));
+
+export const microOf = (symbol: string): string | null => MICROS[symbol] ?? (MINIS[symbol] ? symbol : null);
+
+/** Symbol whose bars price `symbol`: micros follow their mini's chart, so both fill at the same prices. */
+export const dataSymbol = (symbol: string) => MINIS[symbol] ?? symbol;

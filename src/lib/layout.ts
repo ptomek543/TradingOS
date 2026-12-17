@@ -15,13 +15,14 @@ export const CHART_TYPES: { value: ChartType; label: string; icon: string }[] = 
 /** One chart in the grid. */
 export type ChartCell = { id: string; symbol: string; interval: Interval; chartType: ChartType };
 
-export type GridKind = "1" | "2v" | "2h" | "3" | "4";
+export type GridKind = "1" | "2v" | "2h" | "3v" | "3" | "4";
 
 export const GRIDS: { value: GridKind; label: string; count: number }[] = [
   { value: "1", label: "1 chart", count: 1 },
   { value: "2v", label: "2 charts, side by side", count: 2 },
   { value: "2h", label: "2 charts, stacked", count: 2 },
-  { value: "3", label: "3 charts", count: 3 },
+  { value: "3v", label: "3 charts, side by side", count: 3 },
+  { value: "3", label: "3 charts, one big", count: 3 },
   { value: "4", label: "4 charts", count: 4 },
 ];
 
@@ -42,7 +43,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 
 export function defaultLayout(symbols: string[] = ["NQ1!"], interval: Interval = "15m"): Layout {
   const count = Math.min(4, Math.max(1, symbols.length));
-  const grid: GridKind = count === 1 ? "1" : count === 2 ? "2v" : count === 3 ? "3" : "4";
+  const grid: GridKind = count === 1 ? "1" : count === 2 ? "2v" : count === 3 ? "3v" : "4";
   return {
     grid,
     cells: symbols.slice(0, count).map((symbol) => ({ id: newId(), symbol, interval, chartType: "candles" })),

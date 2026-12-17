@@ -32,7 +32,7 @@ export function ReplayControls(p: Props) {
       <button
         onClick={p.state.playing ? p.onPause : p.onPlay}
         title={p.state.playing ? "Pause (Alt+1 or Space)" : "Play (Alt+1 or Space)"}
-        className="flex h-8 w-8 items-center justify-center rounded bg-[var(--accent)] text-white hover:brightness-110"
+        className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--bg)] hover:brightness-110"
       >
         {p.state.playing ? (
           <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
@@ -48,7 +48,7 @@ export function ReplayControls(p: Props) {
       <button
         onClick={p.onStep}
         title="Step one bar (→ or Ctrl+Space)"
-        className="flex h-8 w-8 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
       >
         <svg width="14" height="12" viewBox="0 0 14 12" fill="currentColor">
           <path d="M1 1.5v9L7.5 6z" />
@@ -59,7 +59,7 @@ export function ReplayControls(p: Props) {
         value={p.speed}
         onChange={(e) => p.onSpeed(Number(e.target.value))}
         title="Speed: bars per second (Alt+2 / Alt+3)"
-        className="h-8 rounded bg-transparent px-1 text-xs text-[var(--muted)] outline-none hover:bg-[var(--hover)]"
+        className="h-8 rounded-lg bg-transparent px-1 text-xs text-[var(--muted)] outline-none hover:bg-[var(--hover)]"
       >
         {SPEEDS.map((s) => (
           <option key={s} value={s}>
@@ -71,7 +71,7 @@ export function ReplayControls(p: Props) {
         value={p.step ?? ""}
         onChange={(e) => p.onStepSize((e.target.value || null) as Interval | null)}
         title="Replay step: how far each bar of playback moves the clock"
-        className="h-8 rounded bg-transparent px-1 text-xs text-[var(--muted)] outline-none hover:bg-[var(--hover)]"
+        className="h-8 rounded-lg bg-transparent px-1 text-xs text-[var(--muted)] outline-none hover:bg-[var(--hover)]"
       >
         {STEPS.map((s) => (
           <option key={s ?? "auto"} value={s ?? ""}>
@@ -83,7 +83,7 @@ export function ReplayControls(p: Props) {
         <button
           onClick={() => setGoOpen((v) => !v)}
           title="Skip ahead (Shift+Y next day, Shift+N New York open)"
-          className="flex h-8 items-center gap-1 rounded px-2 text-xs text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+          className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
         >
           Go to ▾
         </button>
@@ -160,7 +160,7 @@ function GoToMenu({ now, timeZone, onJump, onClose }: { now: number; timeZone: s
     ["+1 week", now + 7 * 86400],
   ];
   return (
-    <div ref={ref} className="absolute left-0 top-9 z-40 w-72 rounded-md border border-[var(--border)] bg-[var(--panel)] py-1 text-sm shadow-2xl">
+    <div ref={ref} className="absolute left-0 top-9 z-40 w-72 rounded-xl border border-[var(--border)] bg-[var(--panel)] py-1 text-sm shadow-2xl">
       {items.map(([label, t]) => (
         <button key={label} onClick={() => go(t)} className="flex w-full justify-between px-3 py-1.5 text-left hover:bg-[var(--hover)]">
           <span>{label}</span>
@@ -179,9 +179,9 @@ function GoToMenu({ now, timeZone, onJump, onClose }: { now: number; timeZone: s
           type="datetime-local"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
-          className="h-7 flex-1 rounded border border-[var(--border)] bg-[var(--bg)] px-1 text-xs outline-none"
+          className="h-7 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-1 text-xs outline-none"
         />
-        <button className="rounded bg-[var(--accent)] px-2 text-xs text-white">Go</button>
+        <button className="rounded-lg bg-[var(--accent)] px-2 text-xs text-[var(--bg)]">Go</button>
       </form>
       <p className="px-3 pb-1.5 text-[11px] text-[var(--muted)]">With open trades or orders, skipping plays every bar on the way.</p>
     </div>

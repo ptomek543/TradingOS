@@ -47,6 +47,7 @@ export class TradeLines {
   ) {
     this.root = document.createElement("div");
     this.root.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3";
+    this.root.dataset.tradeLines = "1";
     container.appendChild(this.root);
     const loop = () => {
       this.position();
@@ -183,7 +184,7 @@ export class TradeLines {
     let n = this.nodes.get(line.key)!;
     let temp: TradeLine | null = null;
     if (kind !== line.kind) {
-      temp = { ...line, key: `${line.key}:new`, kind, color: kind === "sl" ? "#f23645" : "#089981", dashed: true, closable: false, addStop: false, addTarget: false };
+      temp = { ...line, key: `${line.key}:new`, kind, color: kind === "sl" ? "#ff453a" : "#30d158", dashed: true, closable: false, addStop: false, addTarget: false };
       this.create(temp);
       n = this.nodes.get(temp.key)!;
     }

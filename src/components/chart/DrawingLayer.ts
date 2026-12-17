@@ -449,6 +449,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     pane?.querySelectorAll("canvas").forEach((el) => (el.style.cursor = c));
   }
 
+  /** The drawing under a mouse event, if any. */
+  drawingAt(e: MouseEvent): Drawing | null {
+    const p = this.pos(e);
+    if (!this.inPane(p)) return null;
+    const hit = this.pick(p);
+    return hit ? (this.drawings.find((d) => d.id === hit.id) ?? null) : null;
+  }
+
   // --- Hit testing -----------------------------------------------------------
   private pick(p: XY): { id: string; handle?: number } | null {
     const sel = this.drawings.find((d) => d.id === this.selectedId);

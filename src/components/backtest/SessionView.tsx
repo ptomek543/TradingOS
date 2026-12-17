@@ -11,24 +11,24 @@ import { StochDialog } from "@/components/workspace/StochDialog";
 import { SyncStatus } from "@/components/workspace/SyncStatus";
 import type { SyncStatus as SyncState } from "@/lib/sync";
 import { ToolBar } from "@/components/workspace/ToolBar";
-import { allowedMinis } from "@/lib/backtest/accounts";
-import { openMinis, openPnl, type Ledger, type Side } from "@/lib/backtest/engine";
+import { openPnl, type Ledger, type OrderRequest } from "@/lib/backtest/engine";
 import { Runner } from "@/lib/backtest/runner";
 import type { Session } from "@/lib/backtest/session";
-import { defaultTicket, previewTicket, ticketFromPosition, type Ticket } from "@/lib/backtest/ticket";
 import { DEFAULT_TOOL_STYLES, type DrawStyle, type DrawTool, type Drawing, type MagnetMode } from "@/lib/drawings";
 import { formatPrice, money, qtyText } from "@/lib/format";
 import { GRIDS, newLayoutId, setGrid, type ChartCell as Cell, type GridKind, type Layout, type SavedLayout } from "@/lib/layout";
 import { ChartLink } from "@/lib/market/feed";
-import { instrument, roundToTick } from "@/lib/market/instruments";
+import { dataSymbol, instrument, roundToTick } from "@/lib/market/instruments";
 import { DEFAULT_FAVORITE_INTERVALS, intervalSeconds, type Interval } from "@/lib/market/types";
 import { MAX_STOCHS, defaultStoch, presetStochs, usePersistentState, type StochConfig, type Theme } from "@/lib/settings";
 import { AccountPanel } from "./AccountPanel";
-import { OrderPanel } from "./OrderPanel";
+import { PositionPopup, defaultRisk, type RiskSetting } from "./PositionPopup";
 import { ReplayControls, nextNyTime, nextSessionOpen } from "./ReplayControls";
+import { StatBoxes } from "./StatBoxes";
 import { TradesPanel } from "./TradesPanel";
 
 const NO_DRAWINGS: Drawing[] = [];
+const NY = "America/New_York";
 const emptyToolStyles = (): Partial<Record<DrawTool, DrawStyle>> => ({});
 const emptyPicks = (): Record<string, DrawTool> => ({});
 const defaultSplit = () => ({ width: 420, sync: true });
@@ -36,9 +36,7 @@ const defaultFavorites = () => DEFAULT_FAVORITE_INTERVALS;
 const noLayouts = (): SavedLayout[] => [];
 const magnetOff = (): MagnetMode => "off";
 const no = () => false;
-const defaultPanels = () => ({ side: "order" as SideTab | null, bottom: 230, bottomOpen: true });
-
-type SideTab = "order" | "account";
+const defaultPanels = () => ({ bottom: 220, bottomOpen: true });
 type UndoHistory = { undo: Drawing[][]; redo: Drawing[][] };
 
 const COALESCE_MS = 400;
@@ -48,6 +46,7 @@ const GRID_CLASS: Record<GridKind, string> = {
   "1": "grid-cols-1 grid-rows-1",
   "2v": "grid-cols-2 grid-rows-1",
   "2h": "grid-cols-1 grid-rows-2",
+  "3v": "grid-cols-3 grid-rows-1",
   "3": "grid-cols-2 grid-rows-2 [&>*:first-child]:row-span-2",
   "4": "grid-cols-2 grid-rows-2",
 };
@@ -66,7 +65,7 @@ type Props = {
   syncStatus: SyncState;
 };
 
-/** A running backtest: synced charts on one replay clock, the order ticket, the account and the journal. */
+/** A running backtest: synced charts on one replay clock, orders from long/short drawings, and the journal. */
 export function SessionView({ session: initial, onSave, onExit, theme, onTheme, syncStatus }: Props) {
   const [runner] = useState(() => new Runner(initial, onSave));
   useEffect(() => {
@@ -89,8 +88,9 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
   const [split, setSplit] = usePersistentState("tos.split.v1", defaultSplit);
   const [favorites, setFavorites] = usePersistentState("tos.intervals.v2", defaultFavorites);
   const [savedLayouts, setSavedLayouts] = usePersistentState("tos.savedLayouts.v1", noLayouts);
-  const [ticket, setTicket] = usePersistentState<Ticket>("tos.ticket.v1", defaultTicket);
-  const [panels, setPanels] = usePersistentState("tos.panels.v1", defaultPanels);
+  const [risk, setRisk] = usePersistentState<RiskSetting>("tos.risk.v1", defaultRisk);
+  const [panels, setPanels] = usePersistentState("tos.panels.v2", defaultPanels);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const [tool, setTool] = useState<DrawTool | null>(null);
   const [editing, setEditing] = useState<StochConfig | null>(null);
@@ -98,7 +98,7 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [undo, setUndo] = useState<Record<string, UndoHistory>>({});
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "err"; id: number } | null>(null);
-  const [menu, setMenu] = useState<{ symbol: string; price: number; x: number; y: number } | null>(null);
+  const [popup, setPopup] = useState<{ drawing: Drawing; symbol: string; x: number; y: number } | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   const [link] = useState(() => new ChartLink());
@@ -106,6 +106,7 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
   const lastEdit = useRef<{ symbol: string; at: number } | null>(null);
   const splitRef = useRef<HTMLDivElement>(null);
 
+  const closePopup = useCallback(() => setPopup(null), []);
   const flash = useCallback((text: string, kind: "ok" | "err" = "err") => setToast({ text, kind, id: Date.now() }), []);
   useEffect(() => {
     if (!toast) return;
@@ -171,41 +172,31 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
 
   // --- Orders ----------------------------------------------------------------
   const price = (sym: string) => ledger.lastPrice[sym];
-  const preview = previewTicket(ticket, symbol, price(symbol), ledger.balance);
-  const send = (t: Ticket, sym: string) => {
-    const p = previewTicket(t, sym, price(sym), ledger.balance);
-    if (!p.request) return flash(p.problem ?? "Can't place this order.");
-    const err = runner.placeOrder(p.request);
+  const place = (req: OrderRequest, drawing: Drawing, chartSymbol: string) => {
+    const err = runner.placeOrder(req);
     if (err) return flash(err);
-    const r = p.request;
+    setPopup(null);
+    // The trade's own lines replace the drawing.
+    writeDrawings(chartSymbol, drawingsOf(chartSymbol).filter((d) => d.id !== drawing.id));
     flash(
-      `${r.side === "buy" ? "Bought" : "Sold"} ${qtyText(r.qty)} ${sym}${r.type === "market" ? "" : ` ${r.type} @ ${formatPrice(r.price!, sym)}`}`,
+      `${req.side === "buy" ? "Bought" : "Sold"} ${qtyText(req.qty)} ${req.symbol.replace("1!", "")}${
+        req.type === "market" ? "" : ` · ${req.type} @ ${formatPrice(req.price!, req.symbol)}`
+      }`,
       "ok",
     );
-  };
-  const quickTrade = (sym: string, side: Side) => send({ ...ticket, side, type: "market" }, sym);
-  const placeAt = (sym: string, side: Side, type: "limit" | "stop", at: number) =>
-    send({ ...ticket, side, type, price: String(at) }, sym);
-
-  const fromPosition = (d: Drawing) => {
-    const [entry, target, stop] = d.points;
-    const side: Side = d.tool === "long" ? "buy" : "sell";
-    const market = price(symbol);
-    if (market === undefined) return flash("No price yet: step the replay forward first.");
-    const inst = instrument(symbol);
-    const round = (p: number) => roundToTick(inst, p);
-    setTicket(ticketFromPosition(ticket, side, round(entry.price), round(target.price), round(stop.price), market));
-    setPanels((p) => ({ ...p, side: "order" }));
   };
 
   // Trade and order lines on each symbol's chart.
   const linesFor = (sym: string): TradeLine[] => {
-    const inst = instrument(sym);
     const fmt = (p: number) => formatPrice(p, sym);
     const out: TradeLine[] = [];
-    const last = price(sym);
+    // Micros are drawn on their mini's chart (same prices).
+    const here = (s: string) => dataSymbol(s) === dataSymbol(sym);
     for (const t of ledger.open) {
-      if (t.symbol !== sym) continue;
+      if (!here(t.symbol)) continue;
+      const inst = instrument(t.symbol);
+      const last = price(t.symbol);
+      const unit = t.symbol !== sym ? ` ${t.symbol.replace("1!", "")}` : "";
       const pnl = last === undefined ? 0 : openPnl(t, last) - t.commission;
       const dir = t.side === "buy" ? "Long" : "Short";
       out.push({
@@ -213,35 +204,35 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
         ref: t.id,
         kind: "entry",
         price: t.entry,
-        color: pnl >= 0 ? "#089981" : "#f23645",
-        label: `${dir} ${qtyText(t.qty)} · ${money(pnl, true)}`,
+        color: pnl >= 0 ? "#30d158" : "#ff453a",
+        label: `${dir} ${qtyText(t.qty)}${unit} · ${money(pnl, true)}`,
         closable: true,
         addStop: t.sl === undefined,
         addTarget: t.tp === undefined,
       });
       const at = (p: number) => (p - t.entry) * (t.side === "buy" ? 1 : -1) * t.qty * inst.pointValue;
       if (t.sl !== undefined)
-        out.push({ key: `${t.id}:sl`, ref: t.id, kind: "sl", price: t.sl, color: "#f23645", label: `SL ${fmt(t.sl)} · ${money(at(t.sl), true)}`, draggable: true, closable: true, dashed: true });
+        out.push({ key: `${t.id}:sl`, ref: t.id, kind: "sl", price: t.sl, color: "#ff453a", label: `SL ${fmt(t.sl)} · ${money(at(t.sl), true)}`, draggable: true, closable: true, dashed: true });
       if (t.tp !== undefined)
-        out.push({ key: `${t.id}:tp`, ref: t.id, kind: "tp", price: t.tp, color: "#089981", label: `TP ${fmt(t.tp)} · ${money(at(t.tp), true)}`, draggable: true, closable: true, dashed: true });
+        out.push({ key: `${t.id}:tp`, ref: t.id, kind: "tp", price: t.tp, color: "#30d158", label: `TP ${fmt(t.tp)} · ${money(at(t.tp), true)}`, draggable: true, closable: true, dashed: true });
     }
     for (const o of ledger.orders) {
-      if (o.symbol !== sym) continue;
+      if (!here(o.symbol)) continue;
       out.push({
         key: o.id,
         ref: o.id,
         kind: "order",
         price: o.price,
         color: o.side === "buy" ? "#2962ff" : "#f7525f",
-        label: `${o.side === "buy" ? "Buy" : "Sell"} ${o.type} ${qtyText(o.qty)} @ ${fmt(o.price)}`,
+        label: `${o.side === "buy" ? "Buy" : "Sell"} ${o.type} ${qtyText(o.qty)}${o.symbol !== sym ? ` ${o.symbol.replace("1!", "")}` : ""} @ ${fmt(o.price)}`,
         draggable: true,
         closable: true,
         dashed: true,
       });
       if (o.sl !== undefined)
-        out.push({ key: `${o.id}:sl`, ref: o.id, kind: "sl", price: o.sl, color: "#f2364599", label: `SL ${fmt(o.sl)}`, draggable: true, dashed: true });
+        out.push({ key: `${o.id}:sl`, ref: o.id, kind: "sl", price: o.sl, color: "#ff453a99", label: `SL ${fmt(o.sl)}`, draggable: true, dashed: true });
       if (o.tp !== undefined)
-        out.push({ key: `${o.id}:tp`, ref: o.id, kind: "tp", price: o.tp, color: "#08998199", label: `TP ${fmt(o.tp)}`, draggable: true, dashed: true });
+        out.push({ key: `${o.id}:tp`, ref: o.id, kind: "tp", price: o.tp, color: "#30d15899", label: `TP ${fmt(o.tp)}`, draggable: true, dashed: true });
     }
     return out;
   };
@@ -317,11 +308,9 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
       else if ((mod && e.code === "Space") || (e.key === "ArrowRight" && !mod && !e.altKey)) go(step);
       else if (e.altKey && e.code === "Digit2") go(() => changeSpeed(-1));
       else if (e.altKey && e.code === "Digit3") go(() => changeSpeed(1));
-      else if (e.altKey && e.code === "KeyQ") go(() => quickTrade(symbol, e.shiftKey ? "sell" : "buy"));
       else if (e.shiftKey && e.code === "KeyY") go(() => void runner.jumpTo(nextSessionOpen(runner.now)));
       else if (e.shiftKey && e.code === "KeyN") go(() => void runner.jumpTo(nextNyTime(runner.now, 9, 30)));
-      else if (e.key === "Tab") go(() => setPanels((p) => ({ ...p, side: p.side === "account" ? "order" : "account" })));
-      else if (e.key === "Escape") setMenu(null);
+      else if (e.key === "Tab") go(() => setAccountOpen((o) => !o));
     };
   });
   useEffect(() => {
@@ -352,33 +341,30 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
 
   const multi = layout.cells.length > 1;
   const h = undo[symbol];
-  const profit = ledger.balance - rules.startBalance;
-  const minis = allowedMinis(rules, profit);
-  const sizeNote =
-    instrument(symbol).qtyStep >= 1 && isFinite(minis) ? `${fmtMinis(openMinis(ledger))}/${minis} minis open` : null;
   const statusKey = ledger.status === "active" ? null : `${ledger.status}:${ledger.statusText}`;
 
   return (
     <div className="flex h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       {/* Top bar */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-2">
+      <header className="glass relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 [&_*]:whitespace-nowrap">
         <button
           onClick={onExit}
           title="Back to your sessions"
-          className="flex h-8 items-center gap-1 rounded px-2 text-sm text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+          className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-sm text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"
         >
-          ← <span className="max-w-40 truncate font-medium text-[var(--text)]">{session.name}</span>
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M9 2L4 7l5 5" />
+          </svg>
+          <span className="max-w-36 truncate font-semibold text-[var(--text)]">{session.name}</span>
         </button>
 
-        <div className="border-l border-[var(--border)] pl-2">
+        <div className="flex items-center gap-1 rounded-xl bg-[var(--bg)] px-1">
           <IntervalPicker
             value={activeCell.interval}
             favorites={favorites}
             onChange={(interval: Interval) => updateActive({ interval })}
             onFavoritesChange={setFavorites}
           />
-        </div>
-        <div className="flex items-center gap-1 border-l border-[var(--border)] pl-2">
           <ChartTypeMenu value={activeCell.chartType} onChange={(chartType) => updateActive({ chartType })} />
           <StochMenu
             stochs={stochs}
@@ -389,25 +375,26 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
           />
         </div>
 
-        <div className="border-l border-[var(--border)] pl-2">
-          <ReplayControls
-            now={session.now}
-            state={runner.state}
-            speed={session.speed}
-            step={session.step}
-            autoStep={autoStep}
-            timeZone={theme.timeZone}
-            onPlay={() => runner.play()}
-            onPause={() => runner.pause()}
-            onStep={step}
-            onSpeed={(s) => runner.setSpeed(s)}
-            onStepSize={(s) => runner.setStep(s)}
-            onJump={(t) => void runner.jumpTo(t)}
-          />
+        <ReplayControls
+          now={session.now}
+          state={runner.state}
+          speed={session.speed}
+          step={session.step}
+          autoStep={autoStep}
+          timeZone={NY}
+          onPlay={() => runner.play()}
+          onPause={() => runner.pause()}
+          onStep={step}
+          onSpeed={(s) => runner.setSpeed(s)}
+          onStepSize={(s) => runner.setStep(s)}
+          onJump={(t) => void runner.jumpTo(t)}
+        />
+
+        <div className="mx-auto">
+          <StatBoxes ledger={ledger} rules={rules} onClick={() => setAccountOpen((o) => !o)} />
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          <AccountPill ledger={ledger} startBalance={rules.startBalance} onClick={() => setPanels((p) => ({ ...p, side: "account" }))} />
+        <div className="flex items-center gap-1">
           <LayoutMenu
             grid={layout.grid}
             crosshairSync={layout.crosshairSync}
@@ -442,16 +429,21 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
           <button
             onClick={() => setSettingsOpen(true)}
             title="Colors & chart settings"
-            className="flex h-8 w-8 items-center justify-center rounded text-lg text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"
           >
-            ⚙
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <circle cx="10" cy="10" r="2.6" />
+              <path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7" strokeLinecap="round" />
+            </svg>
           </button>
-          <SyncStatus status={syncStatus} />
+          <span className="hidden 2xl:block">
+            <SyncStatus status={syncStatus} />
+          </span>
           <UserMenu />
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-2 p-2">
         <ToolBar
           tool={tool}
           onTool={setTool}
@@ -472,9 +464,9 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
           symbol={symbol}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={splitRef} className="flex min-h-0 flex-1">
-            <main className={`grid min-w-0 flex-1 ${GRID_CLASS[layout.grid]}`}>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div ref={splitRef} className="flex min-h-0 flex-1 gap-2">
+            <main className={`grid min-w-0 flex-1 gap-2 ${GRID_CLASS[layout.grid]}`}>
               {layout.cells.map((cell, i) => (
                 <ChartCell
                   key={cell.id}
@@ -500,10 +492,7 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
                   onToolStyleChange={rememberToolStyle}
                   tradeLines={linesFor(cell.symbol)}
                   tradeLineEvents={lineEvents}
-                  onContextMenu={(p, x, y) => setMenu({ symbol: cell.symbol, price: roundToTick(instrument(cell.symbol), p), x, y })}
-                  onPositionOrder={fromPosition}
-                  onQuickTrade={(side) => quickTrade(cell.symbol, side)}
-                  quickSize={sizeText(previewTicket({ ...ticket, type: "market" }, cell.symbol, price(cell.symbol), ledger.balance).qty)}
+                  onPositionOrder={(drawing, x, y) => setPopup({ drawing, symbol: cell.symbol, x, y })}
                   lastPrice={price(cell.symbol)}
                 />
               ))}
@@ -514,9 +503,9 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
                 <div
                   onMouseDown={startResize}
                   title="Drag to resize"
-                  className="w-1 shrink-0 cursor-col-resize bg-[var(--border)] hover:bg-[var(--accent)]"
+                  className="-mx-1.5 w-1 shrink-0 cursor-col-resize rounded-full transition-colors hover:bg-[var(--muted)]"
                 />
-                <section className="flex shrink-0 flex-col" style={{ width: dragWidth ?? split.width }}>
+                <section className="card flex shrink-0 flex-col overflow-hidden" style={{ width: dragWidth ?? split.width }}>
                   <div className="flex h-7 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-2 text-xs">
                     <span className="font-medium">
                       Stochastics{multi ? <span className="text-[var(--muted)]"> · {symbol}</span> : null}
@@ -554,7 +543,7 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
               <TradesPanel
                 ledger={ledger}
                 startBalance={rules.startBalance}
-                timeZone={theme.timeZone}
+                timeZone={NY}
                 height={panels.bottom}
                 onCollapse={() => setPanels((p) => ({ ...p, bottomOpen: false }))}
                 onClose={(id, share) => runner.closeTrade(id, share)}
@@ -573,102 +562,50 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
           ) : (
             <button
               onClick={() => setPanels((p) => ({ ...p, bottomOpen: true }))}
-              className="flex h-7 shrink-0 items-center gap-3 border-t border-[var(--border)] bg-[var(--panel)] px-3 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+              className="card flex h-9 shrink-0 items-center gap-3 px-4 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)]"
             >
               ▴ Positions ({ledger.open.length}) · Orders ({ledger.orders.length}) · History ({ledger.closed.length})
             </button>
           )}
         </div>
 
-        {/* Right: order ticket / account rules */}
-        {panels.side && (
-          <aside className="flex w-[300px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--panel)]">
-            <div className="flex h-9 shrink-0 border-b border-[var(--border)] text-sm">
-              {(
-                [
-                  ["order", "Order"],
-                  ["account", "Account"],
-                ] as const
-              ).map(([v, label]) => (
-                <button
-                  key={v}
-                  onClick={() => setPanels((p) => ({ ...p, side: v }))}
-                  className={`flex-1 ${panels.side === v ? "border-b-2 border-[var(--accent)] font-medium" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
-                >
-                  {label}
-                  {v === "account" && ledger.status !== "active" && (
-                    <span className={`ml-1.5 inline-block h-2 w-2 rounded-full ${ledger.status === "passed" ? "bg-[#089981]" : "bg-[#f23645]"}`} />
-                  )}
-                </button>
-              ))}
+        {accountOpen && (
+          <aside className="card slide-in w-[320px] shrink-0 overflow-y-auto">
+            <div className="flex items-center justify-between px-4 pt-3">
+              <span className="text-sm font-bold">Account</span>
+              <button
+                onClick={() => setAccountOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+              >
+                ✕
+              </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {panels.side === "order" ? (
-                <OrderPanel
-                  symbol={symbol}
-                  ticket={ticket}
-                  onChange={setTicket}
-                  preview={preview}
-                  onSubmit={() => send(ticket, symbol)}
-                  sizeNote={sizeNote}
-                />
-              ) : (
-                <AccountPanel
-                  rules={rules}
-                  ledger={ledger}
-                  onPayout={(amount) => runner.takePayout(amount)}
-                  onRestart={() => restart(runner)}
-                />
-              )}
-            </div>
+            <AccountPanel rules={rules} ledger={ledger} onPayout={(amount) => runner.takePayout(amount)} onRestart={() => restart(runner)} />
           </aside>
         )}
-        <nav className="flex w-11 shrink-0 flex-col items-center gap-1 border-l border-[var(--border)] bg-[var(--panel)] py-2">
-          <RailButton label="Order ticket" active={panels.side === "order"} onClick={() => setPanels((p) => ({ ...p, side: p.side === "order" ? null : "order" }))}>
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M3 13l4-4 3 3 5-6" />
-              <path d="M11 6h4v4" />
-            </svg>
-          </RailButton>
-          <RailButton label="Account & rules (Tab)" active={panels.side === "account"} onClick={() => setPanels((p) => ({ ...p, side: p.side === "account" ? null : "account" }))}>
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M9 2l6 2.5v4c0 3.5-2.5 6-6 7.5-3.5-1.5-6-4-6-7.5v-4z" />
-              <path d="M6.5 9l2 2 3-3.5" />
-            </svg>
-          </RailButton>
-        </nav>
       </div>
 
-      {menu && (
-        <OrderMenu
-          {...menu}
-          market={price(menu.symbol)}
-          onClose={() => setMenu(null)}
-          onPlace={(side, type) => {
-            setMenu(null);
-            const inst = instrument(menu.symbol);
-            placeAt(menu.symbol, side, type, roundToTick(inst, menu.price));
-          }}
-          onTicket={() => {
-            const inst = instrument(menu.symbol);
-            const market = price(menu.symbol) ?? menu.price;
-            const px = roundToTick(inst, menu.price);
-            const side = ticket.side;
-            const type = (side === "buy") === px < market ? "limit" : "stop";
-            setTicket({ ...ticket, type, price: String(px) });
-            setPanels((p) => ({ ...p, side: "order" }));
-            setMenu(null);
-          }}
+      {popup && (
+        <PositionPopup
+          drawing={popup.drawing}
+          symbol={popup.symbol}
+          market={price(popup.symbol)}
+          balance={ledger.balance}
+          risk={risk}
+          onRisk={setRisk}
+          x={popup.x}
+          y={popup.y}
+          onPlace={(req) => place(req, popup.drawing, popup.symbol)}
+          onClose={closePopup}
         />
       )}
 
       {toast && (
         <div
           key={toast.id}
-          className={`fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-md px-4 py-2 text-sm shadow-2xl ${
-            toast.kind === "ok" ? "bg-[#089981] text-white" : "bg-[#f23645] text-white"
-          }`}
+          className="toast-in fixed bottom-8 left-1/2 z-50 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--panel)] px-4 py-2 text-sm font-semibold shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
         >
+          <span className={`h-2 w-2 rounded-full ${toast.kind === "ok" ? "bg-[#30d158]" : "bg-[#ff453a]"}`} />
           {toast.text}
         </div>
       )}
@@ -683,7 +620,8 @@ export function SessionView({ session: initial, onSave, onExit, theme, onTheme, 
           }}
           onStats={() => {
             setDismissed(statusKey);
-            setPanels((p) => ({ ...p, bottomOpen: true, side: "account" }));
+            setPanels((p) => ({ ...p, bottomOpen: true }));
+            setAccountOpen(true);
           }}
         />
       )}
@@ -705,102 +643,6 @@ function restart(runner: Runner) {
   void runner.restart();
 }
 
-const fmtMinis = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-const sizeText = (q: number) => (q ? qtyText(q) : "—");
-
-function AccountPill({ ledger, startBalance, onClick }: { ledger: Ledger; startBalance: number; onClick: () => void }) {
-  const open = ledger.open.reduce((s, t) => s + openPnl(t, ledger.lastPrice[t.symbol] ?? t.entry), 0);
-  const profit = ledger.balance - startBalance;
-  const status =
-    ledger.status === "failed" ? (
-      <span className="rounded bg-[#f23645] px-1.5 text-[10px] font-bold text-white">FAILED</span>
-    ) : ledger.status === "passed" ? (
-      <span className="rounded bg-[#089981] px-1.5 text-[10px] font-bold text-white">PASSED</span>
-    ) : null;
-  return (
-    <button onClick={onClick} title="Account & rules" className="flex items-center gap-3 rounded px-2 py-1 text-xs hover:bg-[var(--hover)]">
-      {status}
-      <span className="flex flex-col items-end leading-tight">
-        <span className="text-[var(--muted)]">Balance</span>
-        <span className="font-semibold tabular-nums">{money(ledger.balance)}</span>
-      </span>
-      <span className="flex flex-col items-end leading-tight">
-        <span className="text-[var(--muted)]">P&amp;L</span>
-        <span className="font-semibold tabular-nums" style={{ color: profit >= 0 ? "#3ddc97" : "#ff8a8a" }}>
-          {money(profit, true)}
-        </span>
-      </span>
-      {ledger.open.length > 0 && (
-        <span className="flex flex-col items-end leading-tight">
-          <span className="text-[var(--muted)]">Open</span>
-          <span className="font-semibold tabular-nums" style={{ color: open >= 0 ? "#3ddc97" : "#ff8a8a" }}>
-            {money(open, true)}
-          </span>
-        </span>
-      )}
-    </button>
-  );
-}
-
-function OrderMenu({
-  symbol,
-  price,
-  x,
-  y,
-  market,
-  onClose,
-  onPlace,
-  onTicket,
-}: {
-  symbol: string;
-  price: number;
-  x: number;
-  y: number;
-  market: number | undefined;
-  onClose: () => void;
-  onPlace: (side: Side, type: "limit" | "stop") => void;
-  onTicket: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [onClose]);
-  const px = formatPrice(price, symbol);
-  const below = market === undefined || price < market;
-  const items: [string, Side, "limit" | "stop"][] = below
-    ? [
-        [`Buy limit @ ${px}`, "buy", "limit"],
-        [`Sell stop @ ${px}`, "sell", "stop"],
-      ]
-    : [
-        [`Sell limit @ ${px}`, "sell", "limit"],
-        [`Buy stop @ ${px}`, "buy", "stop"],
-      ];
-  return (
-    <div
-      ref={ref}
-      className="fixed z-50 w-60 rounded-md border border-[var(--border)] bg-[var(--panel)] py-1 text-sm shadow-2xl"
-      style={{ left: Math.min(x, window.innerWidth - 250), top: Math.min(y, window.innerHeight - 140) }}
-    >
-      <div className="px-3 pb-1 pt-1 text-[11px] text-[var(--muted)]">{symbol} · size, stop and target from the ticket</div>
-      {items.map(([label, side, type]) => (
-        <button key={label} onClick={() => onPlace(side, type)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-[var(--hover)]">
-          <span className={`h-2 w-2 rounded-full ${side === "buy" ? "bg-[#2962ff]" : "bg-[#f23645]"}`} />
-          {label}
-        </button>
-      ))}
-      <div className="my-1 border-t border-[var(--border)]" />
-      <button onClick={onTicket} className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover)]">
-        Open order ticket at {px}…
-      </button>
-    </div>
-  );
-}
-
 function StatusDialog({
   ledger,
   onClose,
@@ -814,23 +656,23 @@ function StatusDialog({
 }) {
   const passed = ledger.status === "passed";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[420px] rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6 text-center shadow-2xl"
+        className="pop-in w-[420px] rounded-3xl border border-[var(--border)] bg-[var(--panel)] p-7 text-center shadow-[0_30px_80px_rgba(0,0,0,0.6)]"
       >
         <div className="text-5xl">{passed ? "🏆" : "⛔"}</div>
         <h2 className="mt-3 text-xl font-bold">{passed ? "Evaluation passed" : "Account failed"}</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">{ledger.statusText}</p>
         <div className="mt-5 flex justify-center gap-2">
-          <button onClick={onStats} className="rounded-md border border-[var(--border)] px-3 py-2 text-sm hover:bg-[var(--hover)]">
+          <button onClick={onStats} className="rounded-xl bg-[var(--hover)] px-4 py-2 text-sm font-semibold">
             View stats
           </button>
-          <button onClick={onRestart} className="rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white hover:brightness-110">
+          <button onClick={onRestart} className="rounded-xl bg-[var(--text)] px-4 py-2 text-sm font-semibold text-[var(--bg)]">
             Retry from the start
           </button>
           {passed && (
-            <button onClick={onClose} className="rounded-md border border-[var(--border)] px-3 py-2 text-sm hover:bg-[var(--hover)]">
+            <button onClick={onClose} className="rounded-xl bg-[var(--hover)] px-4 py-2 text-sm font-semibold">
               Keep trading
             </button>
           )}
@@ -856,29 +698,5 @@ function BottomResizer({ height, onHeight }: { height: number; onHeight: (h: num
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
-  return <div onMouseDown={start} className="h-1 shrink-0 cursor-row-resize bg-[var(--border)] hover:bg-[var(--accent)]" />;
-}
-
-function RailButton({
-  label,
-  active,
-  onClick,
-  children,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      title={label}
-      onClick={onClick}
-      className={`flex h-9 w-9 items-center justify-center rounded hover:bg-[var(--hover)] ${
-        active ? "bg-[var(--hover)] text-[var(--accent)]" : "text-[var(--muted)]"
-      }`}
-    >
-      {children}
-    </button>
-  );
+  return <div onMouseDown={start} className="-my-1.5 h-1 shrink-0 cursor-row-resize rounded-full transition-colors hover:bg-[var(--muted)]" />;
 }

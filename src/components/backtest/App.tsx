@@ -41,7 +41,6 @@ export function App() {
         <Dashboard
           sessions={sessions}
           syncStatus={syncStatus}
-          timeZone={fullTheme.timeZone}
           onCreate={(s) => {
             setSessions((all) => [...all, s]);
             setOpenId(s.id);

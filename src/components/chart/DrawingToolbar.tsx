@@ -9,7 +9,7 @@ type Props = {
   onDelete: () => void;
   /** Lines only: create a price alert that follows this drawing. */
   /** Long/short position: open the order ticket filled from it. */
-  onPlaceOrder?: () => void;
+  onPlaceOrder?: (x: number, y: number) => void;
 };
 
 const WIDTHS = [1, 2, 3, 4].map((w) => ({ value: w as DrawStyle["width"], label: `${w}px` }));
@@ -31,7 +31,7 @@ export function DrawingToolbar({ drawing, onChange, onDelete, onPlaceOrder }: Pr
 
   return (
     <div
-      className="absolute left-1/2 top-9 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1.5 text-xs shadow-xl"
+      className="absolute left-1/2 top-9 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-2 py-1.5 text-xs shadow-xl"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <span className="px-1 text-[var(--muted)]">{toolInfo(tool).label}</span>
@@ -91,7 +91,7 @@ export function DrawingToolbar({ drawing, onChange, onDelete, onPlaceOrder }: Pr
             value={drawing.text ?? ""}
             onChange={(e) => onChange({ text: e.target.value })}
             placeholder="Text"
-            className="h-8 w-40 rounded border border-[var(--border)] bg-transparent px-2 text-sm outline-none focus:border-[var(--accent)]"
+            className="h-8 w-40 rounded-lg border border-[var(--border)] bg-transparent px-2 text-sm outline-none focus:border-[var(--accent)]"
           />
           <Select title="Font size" value={s.fontSize} options={FONT_SIZES} onChange={(fontSize) => style({ fontSize })} />
         </>
@@ -100,8 +100,11 @@ export function DrawingToolbar({ drawing, onChange, onDelete, onPlaceOrder }: Pr
       {onPlaceOrder && position && (
         <button
           title="Open the order ticket with this entry, stop and target"
-          onClick={onPlaceOrder}
-          className="flex h-8 items-center gap-1 rounded bg-[var(--accent)] px-2.5 text-sm font-medium text-white hover:brightness-110"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onPlaceOrder(r.left, r.bottom + 8);
+          }}
+          className="flex h-8 items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 text-sm font-medium text-[var(--bg)] hover:brightness-110"
         >
           Place order
         </button>
@@ -110,7 +113,7 @@ export function DrawingToolbar({ drawing, onChange, onDelete, onPlaceOrder }: Pr
       <button
         title="Delete (Del)"
         onClick={onDelete}
-        className="ml-1 flex h-8 w-8 items-center justify-center rounded text-base text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[#f23645]"
+        className="ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-base text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[#ff453a]"
       >
         🗑
       </button>

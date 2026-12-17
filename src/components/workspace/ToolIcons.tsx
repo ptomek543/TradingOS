@@ -8,8 +8,8 @@ import type { DrawTool } from "@/lib/drawings";
  * `.tool-btn`.
  */
 
-const UP = "#089981";
-const DOWN = "#f23645";
+const UP = "#30d158";
+const DOWN = "#ff453a";
 
 function Svg({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (

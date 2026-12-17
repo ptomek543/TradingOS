@@ -38,28 +38,31 @@ export type Theme = {
   version?: number;
 };
 
-/** 2: volume hidden by default. */
-export const THEME_VERSION = 2;
+/** 2: volume hidden by default. 3: the soft black / grey look; New York time only. */
+export const THEME_VERSION = 3;
+
+/** Everything is shown in New York time (the futures session clock). */
+export const NY_TIME = "America/New_York";
 
 export const DEFAULT_THEME: Theme = {
-  background: "#0b0e14",
-  panel: "#0f131a",
-  border: "#2a2e39",
-  text: "#d1d4dc",
-  accent: "#2962ff",
-  chartBackground: "#0b0e14",
-  gridVertical: true,
+  background: "#000000",
+  panel: "#141416",
+  border: "#262629",
+  text: "#f5f5f7",
+  accent: "#e5e5ea",
+  chartBackground: "#141416",
+  gridVertical: false,
   gridHorizontal: true,
-  gridColor: "#1b1f2a",
+  gridColor: "#1d1d20",
   bodyVisible: true,
-  upColor: "#26a69a",
-  downColor: "#ef5350",
+  upColor: "#30d158",
+  downColor: "#ff453a",
   candleBorders: true,
-  borderUpColor: "#26a69a",
-  borderDownColor: "#ef5350",
+  borderUpColor: "#30d158",
+  borderDownColor: "#ff453a",
   wickVisible: true,
-  wickUpColor: "#26a69a",
-  wickDownColor: "#ef5350",
+  wickUpColor: "#30d158",
+  wickDownColor: "#ff453a",
   priceLine: true,
   countdown: true,
   showVolume: false,
@@ -77,6 +80,20 @@ export function upgradeTheme(saved: Partial<Theme>): Theme {
     t.showVolume = false;
     t.version = THEME_VERSION;
   }
+  if ((saved.version ?? 1) < 3) {
+    // The old blue-grey chrome becomes the new look; custom candle colors stay.
+    const chrome = ["background", "panel", "border", "text", "accent", "chartBackground", "gridColor", "gridVertical"] as const;
+    for (const k of chrome) (t as Record<string, unknown>)[k] = DEFAULT_THEME[k];
+    const oldCandles: Partial<Record<keyof Theme, string>> = {
+      upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+    };
+    for (const [k, v] of Object.entries(oldCandles)) {
+      const key = k as keyof Theme;
+      if (t[key] === v) (t as Record<string, unknown>)[key] = DEFAULT_THEME[key];
+    }
+    t.version = THEME_VERSION;
+  }
+  t.timeZone = NY_TIME;
   return t;
 }
 
@@ -89,6 +106,7 @@ export function themeVars(t: Theme): React.CSSProperties {
     "--text": t.text,
     "--muted": `color-mix(in srgb, ${t.text} 55%, ${t.panel})`,
     "--hover": `color-mix(in srgb, ${t.text} 9%, ${t.panel})`,
+    "--panel-2": `color-mix(in srgb, ${t.text} 12%, ${t.panel})`,
     "--accent": t.accent,
     "--up": t.upColor,
     "--down": t.downColor,

@@ -42,13 +42,13 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
 
       {l.status !== "active" && (
         <div
-          className={`rounded-md px-3 py-2 text-sm ${
-            l.status === "passed" ? "bg-[#08998122] text-[#3ddc97]" : "bg-[#f2364522] text-[#ff8a8a]"
+          className={`rounded-xl px-3 py-2 text-sm ${
+            l.status === "passed" ? "bg-[#30d15822] text-[#30d158]" : "bg-[#ff453a22] text-[#ff6961]"
           }`}
         >
           <div className="font-semibold">{l.status === "passed" ? "Passed 🎉" : "Account failed"}</div>
           <div className="text-xs">{l.statusText}</div>
-          <button onClick={onRestart} className="mt-2 rounded bg-[var(--hover)] px-2 py-1 text-xs text-[var(--text)]">
+          <button onClick={onRestart} className="mt-2 rounded-lg bg-[var(--hover)] px-2 py-1 text-xs text-[var(--text)]">
             Retry from the start
           </button>
         </div>
@@ -57,8 +57,8 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
       <div className="grid grid-cols-2 gap-2">
         <Tile label="Balance" value={money(l.balance)} />
         <Tile label="Equity" value={money(eq)} />
-        <Tile label="Profit" value={money(profit, true)} color={profit >= 0 ? "#3ddc97" : "#ff8a8a"} />
-        <Tile label="Today" value={money(today, true)} color={today >= 0 ? "#3ddc97" : "#ff8a8a"} />
+        <Tile label="Profit" value={money(profit, true)} color={profit >= 0 ? "#30d158" : "#ff6961"} />
+        <Tile label="Today" value={money(today, true)} color={today >= 0 ? "#30d158" : "#ff6961"} />
       </div>
 
       {r.profitTarget !== null && (
@@ -67,7 +67,7 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
           value={Math.max(0, profit)}
           max={r.profitTarget}
           text={`${money(Math.max(0, profit))} / ${money(r.profitTarget)}`}
-          color="#089981"
+          color="#30d158"
         />
       )}
 
@@ -77,7 +77,7 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
           value={Math.max(0, eq - floor)}
           max={r.maxLoss}
           text={`${money(Math.max(0, eq - floor))} left · floor ${money(floor)}`}
-          color={eq - floor < r.maxLoss * 0.25 ? "#f23645" : "#f7a600"}
+          color={eq - floor < r.maxLoss * 0.25 ? "#ff453a" : "#f7a600"}
           hint={
             r.trailUntil !== null && !l.floorLocked
               ? `Trails your best ${r.drawdown === "intraday" ? "equity" : "end-of-day balance"}; locks at ${money(r.lockedFloor!)} once the balance reaches ${money(r.trailUntil)}.`
@@ -103,12 +103,12 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
           value={ratio === null ? 0 : ratio * 100}
           max={100}
           text={ratio === null ? "No profit yet" : `Best day = ${Math.round(ratio * 100)}% of profit`}
-          color={ratio !== null && ratio > r.consistencyToPass ? "#f23645" : "#089981"}
+          color={ratio !== null && ratio > r.consistencyToPass ? "#ff453a" : "#30d158"}
           hint="Needed to pass. Going over doesn't fail you: keep trading until the best day is a smaller share."
         />
       )}
 
-      <div className="rounded-md border border-[var(--border)] p-2 text-xs">
+      <div className="rounded-xl border border-[var(--border)] p-2 text-xs">
         <Line label="Contracts open" value={isFinite(minis) ? `${fmtMinis(openMinis(l))} / ${minis} minis (or ${minis * 10} micros)` : fmtMinis(openMinis(l))} />
         {r.scaling && <Line label="Scaling plan" value={r.scaling.map(([p, m]) => `${money(p)}+: ${m}`).join(" · ")} />}
         <Line label="Trading days" value={String(days)} />
@@ -118,13 +118,6 @@ export function AccountPanel({ rules: r, ledger: l, onPayout, onRestart }: Props
 
       {r.payout && <Payout rules={r} ledger={l} cycleRatio={cycleRatio} onPayout={onPayout} />}
 
-      {r.notes.length > 0 && (
-        <ul className="list-disc space-y-1 pl-4 text-[11px] text-[var(--muted)]">
-          {r.notes.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -146,7 +139,7 @@ function Payout({
   const [amount, setAmount] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   return (
-    <div className="rounded-md border border-[var(--border)] p-2 text-xs">
+    <div className="rounded-xl border border-[var(--border)] p-2 text-xs">
       <div className="mb-1 font-medium">Payouts ({Math.round((r.payout?.split ?? 0.9) * 100)}% to you)</div>
       {r.consistencyForPayout !== null && (
         <Line
@@ -161,14 +154,14 @@ function Payout({
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder={`up to ${money(s.max)}`}
-            className="h-7 flex-1 rounded border border-[var(--border)] bg-[var(--bg)] px-2 outline-none"
+            className="h-7 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 outline-none"
           />
           <button
             onClick={() => {
               setMsg(onPayout(Number(amount)));
               setAmount("");
             }}
-            className="rounded bg-[var(--accent)] px-2 text-white"
+            className="rounded-lg bg-[var(--accent)] px-2 text-[var(--bg)]"
           >
             Request
           </button>
@@ -180,14 +173,14 @@ function Payout({
           ))}
         </ul>
       )}
-      {msg && <div className="mt-1 text-[#ff8a8a]">{msg}</div>}
+      {msg && <div className="mt-1 text-[#ff6961]">{msg}</div>}
     </div>
   );
 }
 
 function Tile({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
-    <div className="rounded-md bg-[var(--bg)] px-2 py-1.5">
+    <div className="rounded-xl bg-[var(--bg)] px-2 py-1.5">
       <div className="text-[11px] text-[var(--muted)]">{label}</div>
       <div className="font-semibold tabular-nums" style={{ color }}>
         {value}

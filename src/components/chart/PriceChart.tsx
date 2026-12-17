@@ -57,9 +57,8 @@ type Props = {
   tradeLines: TradeLine[];
   tradeLineEvents: TradeLineEvents;
   /** Right-click at a price (for limit / stop orders). */
-  onContextMenu: (price: number, x: number, y: number) => void;
-  /** "Place order" from a long/short position drawing. */
-  onPositionOrder: (d: Drawing) => void;
+  /** Right-click (or "Place order") on a long/short position drawing: the order pop-up at x, y. */
+  onPositionOrder: (d: Drawing, x: number, y: number) => void;
 };
 
 type MainSeries = ISeriesApi<SeriesType>;
@@ -244,18 +243,37 @@ export function PriceChart(props: Props) {
       if (source !== chart && propsRef.current.crossSync) showHover(time);
     });
 
-    // Right-click at a price: limit / stop orders there.
+    // Right-click a long/short position drawing: open the order pop-up.
     const onContext = (e: MouseEvent) => {
-      const box = el.getBoundingClientRect();
-      const y = e.clientY - box.top;
-      const x = e.clientX - box.left;
-      if (x > chart.timeScale().width()) return; // the price scale
-      const price = mainRef.current?.series.coordinateToPrice(y);
-      if (price === null || price === undefined) return;
       e.preventDefault();
-      propsRef.current.onContextMenu(Number(price), e.clientX, e.clientY);
+      const d = layer.drawingAt(e);
+      if (d && (d.tool === "long" || d.tool === "short")) propsRef.current.onPositionOrder(d, e.clientX, e.clientY);
     };
     el.addEventListener("contextmenu", onContext);
+
+    // Drag up/down like TradingView: lightweight-charts only pans the price axis when it isn't
+    // auto-scaling, so switch auto-scale off for the drag, and back on if it was a sideways drag.
+    // Double-click the price axis to go back to auto-scale.
+    let panStart: { y: number; auto: boolean } | null = null;
+    const onPanDown = (e: MouseEvent) => {
+      if (e.button !== 0 || e.defaultPrevented || propsRef.current.tool) return;
+      if ((e.target as HTMLElement).closest("[data-trade-lines] *")) return;
+      const box = el.getBoundingClientRect();
+      if (e.clientX - box.left > chart.timeScale().width()) return; // the price axis scales itself
+      const scale = mainRef.current?.series.priceScale();
+      if (!scale) return;
+      panStart = { y: e.clientY, auto: scale.options().autoScale };
+      if (panStart.auto) scale.applyOptions({ autoScale: false });
+    };
+    const onPanUp = (e: MouseEvent) => {
+      if (!panStart) return;
+      if (panStart.auto && Math.abs(e.clientY - panStart.y) < 4) {
+        mainRef.current?.series.priceScale().applyOptions({ autoScale: true });
+      }
+      panStart = null;
+    };
+    el.addEventListener("mousedown", onPanDown, true);
+    window.addEventListener("mouseup", onPanUp);
 
     return () => {
       stopFeed();
@@ -264,6 +282,8 @@ export function PriceChart(props: Props) {
       stopHover();
       stopCross();
       el.removeEventListener("contextmenu", onContext);
+      el.removeEventListener("mousedown", onPanDown, true);
+      window.removeEventListener("mouseup", onPanUp);
       el.removeEventListener("wheel", touched);
       el.removeEventListener("mousedown", touched);
       el.removeEventListener("mousemove", dragged);
@@ -332,7 +352,7 @@ export function PriceChart(props: Props) {
             if (patch.style) props.onToolStyleChange(selected.tool, patch.style);
           }}
           onDelete={() => layerRef.current?.deleteDrawing(selected.id)}
-          onPlaceOrder={() => props.onPositionOrder(selected)}
+          onPlaceOrder={(x, y) => props.onPositionOrder(selected, x, y)}
         />
       )}
 

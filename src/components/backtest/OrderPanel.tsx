@@ -15,7 +15,7 @@ type Props = {
 };
 
 const field =
-  "h-8 w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 text-sm tabular-nums outline-none focus:border-[var(--accent)]";
+  "h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-sm tabular-nums outline-none focus:border-[var(--accent)]";
 
 /** The order ticket: side, type, size by risk, stop, target and break-even. */
 export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, sizeNote }: Props) {
@@ -34,16 +34,16 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
       </div>
 
       {/* Side */}
-      <div className="grid grid-cols-2 gap-1 rounded-md bg-[var(--bg)] p-1">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg)] p-1">
         {(["sell", "buy"] as const).map((side) => (
           <button
             key={side}
             onClick={() => set({ side })}
-            className={`h-8 rounded font-semibold transition-colors ${
+            className={`h-8 rounded-lg font-semibold transition-colors ${
               t.side === side
                 ? side === "buy"
                   ? "bg-[#2962ff] text-white"
-                  : "bg-[#f23645] text-white"
+                  : "bg-[#ff453a] text-white"
                 : "text-[var(--muted)] hover:text-[var(--text)]"
             }`}
           >
@@ -58,7 +58,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
           <button
             key={type}
             onClick={() => set({ type, price: type !== "market" && !t.price ? String(p.entry || "") : t.price })}
-            className={`h-7 rounded border text-xs capitalize ${
+            className={`h-7 rounded-lg border text-xs capitalize ${
               t.type === type ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]"
             }`}
           >
@@ -73,7 +73,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
       )}
 
       {/* Size */}
-      <div className="rounded-md border border-[var(--border)] p-2">
+      <div className="rounded-xl border border-[var(--border)] p-2">
         <div className="mb-2 flex gap-1 text-xs">
           {(
             [
@@ -85,7 +85,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
             <button
               key={v}
               onClick={() => set({ sizing: v })}
-              className={`flex-1 rounded py-1 ${t.sizing === v ? "bg-[var(--hover)] text-[var(--text)]" : "text-[var(--muted)]"}`}
+              className={`flex-1 rounded-lg py-1 ${t.sizing === v ? "bg-[var(--hover)] text-[var(--text)]" : "text-[var(--muted)]"}`}
             >
               {label}
             </button>
@@ -98,7 +98,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
                 <button
                   key={v}
                   onClick={() => set({ riskPct: v })}
-                  className={`flex-1 rounded border py-0.5 text-xs ${
+                  className={`flex-1 rounded-lg border py-0.5 text-xs ${
                     t.riskPct === v ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]"
                   }`}
                 >
@@ -114,11 +114,11 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
         )}
         {t.sizing === "contracts" && (
           <div className="flex gap-1">
-            <button className="h-8 w-8 rounded border border-[var(--border)]" onClick={() => set({ qty: String(Math.max(inst.qtyStep, (Number(t.qty) || 0) - inst.qtyStep)) })}>
+            <button className="h-8 w-8 rounded-lg border border-[var(--border)]" onClick={() => set({ qty: String(Math.max(inst.qtyStep, (Number(t.qty) || 0) - inst.qtyStep)) })}>
               −
             </button>
             <input className={field} value={t.qty} onChange={(e) => set({ qty: e.target.value })} inputMode="decimal" />
-            <button className="h-8 w-8 rounded border border-[var(--border)]" onClick={() => set({ qty: String((Number(t.qty) || 0) + inst.qtyStep) })}>
+            <button className="h-8 w-8 rounded-lg border border-[var(--border)]" onClick={() => set({ qty: String((Number(t.qty) || 0) + inst.qtyStep) })}>
               +
             </button>
           </div>
@@ -147,7 +147,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
         ]}
         onUnit={(slUnit) => set({ slUnit: slUnit as Ticket["slUnit"] })}
         hint={p.sl !== undefined ? `@ ${formatPrice(p.sl, symbol)}` : undefined}
-        color="#f23645"
+        color="#ff453a"
       />
       <ExitRow
         label="Take profit"
@@ -165,7 +165,7 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
         ]}
         onUnit={(tpUnit) => set({ tpUnit: tpUnit as Ticket["tpUnit"] })}
         hint={p.tp !== undefined ? `@ ${formatPrice(p.tp, symbol)}` : undefined}
-        color="#089981"
+        color="#30d158"
       />
       <ExitRow
         label="Auto break-even"
@@ -184,19 +184,19 @@ export function OrderPanel({ symbol, ticket: t, onChange, preview: p, onSubmit, 
       />
 
       {/* Summary */}
-      <div className="grid grid-cols-3 gap-2 rounded-md bg-[var(--bg)] p-2 text-center text-xs">
-        <Stat label="Risk" value={p.loss !== undefined ? money(-p.loss) : "—"} color="#f23645" />
-        <Stat label="Reward" value={p.profit !== undefined ? money(p.profit) : "—"} color="#089981" />
+      <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--bg)] p-2 text-center text-xs">
+        <Stat label="Risk" value={p.loss !== undefined ? money(-p.loss) : "—"} color="#ff453a" />
+        <Stat label="Reward" value={p.profit !== undefined ? money(p.profit) : "—"} color="#30d158" />
         <Stat label="R:R" value={p.rr !== undefined ? `1 : ${p.rr.toFixed(2)}` : "—"} />
       </div>
       <div className="-mt-1 text-[11px] text-[var(--muted)]">Includes {money(p.commission)} commission (round trip).</div>
 
-      {p.problem && <div className="rounded bg-[#f2364522] px-2 py-1.5 text-xs text-[#ff8a8a]">{p.problem}</div>}
+      {p.problem && <div className="rounded-lg bg-[#ff453a22] px-2 py-1.5 text-xs text-[#ff6961]">{p.problem}</div>}
 
       <button
         disabled={!!p.problem}
         onClick={onSubmit}
-        className={`h-10 rounded-md font-semibold text-white disabled:opacity-40 ${t.side === "buy" ? "bg-[#2962ff]" : "bg-[#f23645]"} hover:brightness-110`}
+        className={`h-10 rounded-xl font-semibold text-white disabled:opacity-40 ${t.side === "buy" ? "bg-[#2962ff]" : "bg-[#ff453a]"} hover:brightness-110`}
       >
         {t.side === "buy" ? "Buy" : "Sell"} {p.qty ? qtyText(p.qty) : ""} {symbol}{" "}
         {t.type === "market" ? "at market" : `${t.type} @ ${t.price}`}
@@ -242,7 +242,7 @@ function ExitRow({
   color: string;
 }) {
   return (
-    <div className={`rounded-md border border-[var(--border)] p-2 ${on ? "" : "opacity-60"}`}>
+    <div className={`rounded-xl border border-[var(--border)] p-2 ${on ? "" : "opacity-60"}`}>
       <label className="mb-1.5 flex cursor-pointer items-center gap-2 text-xs">
         <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} style={{ accentColor: color }} />
         <span className="font-medium" style={{ color: on ? color : undefined }}>
@@ -256,7 +256,7 @@ function ExitRow({
           <select
             value={unit}
             onChange={(e) => onUnit(e.target.value)}
-            className="h-8 rounded border border-[var(--border)] bg-[var(--bg)] px-1 text-xs outline-none"
+            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-1 text-xs outline-none"
           >
             {units.map(([v, l]) => (
               <option key={v} value={v}>

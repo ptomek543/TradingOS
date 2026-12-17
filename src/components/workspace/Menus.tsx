@@ -48,13 +48,13 @@ export function Dropdown({
       <button
         title={title}
         onClick={() => setOpen((o) => !o)}
-        className={`flex h-8 items-center gap-1 rounded px-2 text-sm hover:bg-[var(--hover)] ${open ? "bg-[var(--hover)]" : ""}`}
+        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-sm hover:bg-[var(--hover)] ${open ? "bg-[var(--hover)]" : ""}`}
       >
         {label}
       </button>
       {open && (
         <div
-          className={`absolute top-9 z-40 ${width} ${align === "right" ? "right-0" : "left-0"} rounded-md border border-[var(--border)] bg-[var(--panel)] py-1.5 text-sm shadow-xl`}
+          className={`absolute top-9 z-40 ${width} ${align === "right" ? "right-0" : "left-0"} rounded-xl border border-[var(--border)] bg-[var(--panel)] py-1.5 text-sm shadow-xl`}
         >
           {children(() => setOpen(false))}
         </div>
@@ -101,7 +101,7 @@ export function IntervalPicker({
         <button
           key={iv}
           onClick={() => onChange(iv)}
-          className={`rounded px-1.5 py-1 text-sm hover:bg-[var(--hover)] ${
+          className={`rounded-lg px-1.5 py-1 text-sm hover:bg-[var(--hover)] ${
             value === iv ? "text-[var(--accent)]" : "text-[var(--muted)]"
           }`}
         >
@@ -160,12 +160,12 @@ export function IntervalPicker({
               <input
                 value={count}
                 onChange={(e) => setCount(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                className="w-12 rounded bg-[var(--hover)] px-2 py-1 outline-none ring-[var(--accent)] focus:ring-1"
+                className="w-12 rounded-lg bg-[var(--hover)] px-2 py-1 outline-none ring-[var(--accent)] focus:ring-1"
               />
               <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                className="flex-1 rounded bg-[var(--hover)] px-1 py-1 outline-none"
+                className="flex-1 rounded-lg bg-[var(--hover)] px-1 py-1 outline-none"
               >
                 {UNITS.map((u) => (
                   <option key={u.value} value={u.value}>
@@ -175,7 +175,7 @@ export function IntervalPicker({
               </select>
               <button
                 disabled={!isInterval(custom)}
-                className="rounded bg-[var(--accent)] px-2 py-1 text-xs text-white disabled:opacity-40"
+                className="rounded-lg bg-[var(--accent)] px-2 py-1 text-xs text-[var(--bg)] disabled:opacity-40"
               >
                 Add
               </button>
@@ -256,7 +256,7 @@ export function StochMenu({
               disabled={full}
               onClick={onAdd}
               title={full ? `Up to ${MAX_STOCHS} Stochastics` : "Add with TradingView defaults (14, 1, 3)"}
-              className="rounded border border-[var(--border)] px-2 py-0.5 text-xs hover:bg-[var(--hover)] disabled:opacity-40"
+              className="rounded-lg border border-[var(--border)] px-2 py-0.5 text-xs hover:bg-[var(--hover)] disabled:opacity-40"
             >
               + Add ({stochs.length}/{MAX_STOCHS})
             </button>
@@ -300,7 +300,7 @@ export function StochMenu({
   );
 }
 
-const GRID_ICONS: Record<GridKind, string> = { "1": "▢", "2v": "◫", "2h": "⊟", "3": "◧", "4": "⊞" };
+const GRID_ICONS: Record<GridKind, string> = { "1": "▢", "2v": "◫", "2h": "⊟", "3v": "▥", "3": "◧", "4": "⊞" };
 
 export function LayoutMenu({
   grid,
@@ -343,7 +343,7 @@ export function LayoutMenu({
                 key={g.value}
                 title={g.label}
                 onClick={() => onGrid(g.value)}
-                className={`flex h-8 w-10 items-center justify-center rounded border text-lg ${
+                className={`flex h-8 w-10 items-center justify-center rounded-lg border text-lg ${
                   grid === g.value
                     ? "border-[var(--accent)] text-[var(--accent)]"
                     : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
@@ -382,9 +382,9 @@ export function LayoutMenu({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Save current layout as…"
-              className="min-w-0 flex-1 rounded bg-[var(--hover)] px-2 py-1 outline-none ring-[var(--accent)] focus:ring-1"
+              className="min-w-0 flex-1 rounded-lg bg-[var(--hover)] px-2 py-1 outline-none ring-[var(--accent)] focus:ring-1"
             />
-            <button disabled={!name.trim()} className="rounded bg-[var(--accent)] px-2 text-xs text-white disabled:opacity-40">
+            <button disabled={!name.trim()} className="rounded-lg bg-[var(--accent)] px-2 text-xs text-[var(--bg)] disabled:opacity-40">
               Save
             </button>
           </form>

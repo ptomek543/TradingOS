@@ -3,7 +3,7 @@ import { App } from "@/components/backtest/App";
 
 export default function Home() {
   return (
-    <Suspense fallback={<div className="h-screen bg-[#131722]" />}>
+    <Suspense fallback={<div className="h-screen bg-black" />}>
       <App />
     </Suspense>
   );

@@ -23,7 +23,7 @@ type Props = {
   onCollapse: () => void;
 };
 
-const pnlColor = (n: number) => (n > 0 ? "#3ddc97" : n < 0 ? "#ff8a8a" : undefined);
+const pnlColor = (n: number) => (n > 0 ? "#30d158" : n < 0 ? "#ff6961" : undefined);
 
 /** Bottom panel: open positions, pending orders, the trade journal and statistics. */
 export function TradesPanel(p: Props) {
@@ -133,7 +133,7 @@ export function TradesPanel(p: Props) {
                 <span className="w-40 shrink-0 text-[var(--muted)]">{when(e.at)}</span>
                 <span
                   style={{
-                    color: e.kind === "fail" ? "#ff8a8a" : e.kind === "pass" ? "#3ddc97" : e.kind === "warn" ? "#f7a600" : undefined,
+                    color: e.kind === "fail" ? "#ff6961" : e.kind === "pass" ? "#30d158" : e.kind === "warn" ? "#f7a600" : undefined,
                   }}
                 >
                   {e.text}
@@ -190,7 +190,7 @@ function History({ trades, when, onNote }: { trades: Trade[]; when: (t: number) 
               setEditing(null);
             }}
             onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-            className="w-48 rounded border border-[var(--border)] bg-[var(--bg)] px-1 outline-none"
+            className="w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-1 outline-none"
           />
         ) : (
           <button key="e" onClick={() => setEditing(t.id)} className="max-w-48 truncate text-left text-[var(--muted)] hover:text-[var(--text)]">
@@ -224,7 +224,7 @@ function Stats({ ledger, startBalance, timeZone }: { ledger: Ledger; startBalanc
     <div className="flex gap-4 p-3 text-xs">
       <div className="grid flex-1 grid-cols-3 gap-2 xl:grid-cols-4">
         {cards.map(([label, value, color]) => (
-          <div key={label} className="rounded-md bg-[var(--bg)] px-2 py-1.5">
+          <div key={label} className="rounded-xl bg-[var(--bg)] px-2 py-1.5">
             <div className="text-[var(--muted)]">{label}</div>
             <div className="font-semibold tabular-nums" style={{ color }}>
               {value}
@@ -249,15 +249,15 @@ function Stats({ ledger, startBalance, timeZone }: { ledger: Ledger; startBalanc
 function EquityCurve({ points }: { points: number[] }) {
   const w = 320;
   const h = 90;
-  if (points.length < 2) return <div className="h-[90px] rounded bg-[var(--bg)]" />;
+  if (points.length < 2) return <div className="h-[90px] rounded-lg bg-[var(--bg)]" />;
   const min = Math.min(...points);
   const max = Math.max(...points);
   const span = max - min || 1;
   const d = points.map((v, i) => `${i ? "L" : "M"}${(i / (points.length - 1)) * w},${h - ((v - min) / span) * (h - 8) - 4}`).join(" ");
   const up = points.at(-1)! >= points[0];
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-[90px] w-full rounded bg-[var(--bg)]">
-      <path d={d} fill="none" stroke={up ? "#089981" : "#f23645"} strokeWidth={1.6} />
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-[90px] w-full rounded-lg bg-[var(--bg)]">
+      <path d={d} fill="none" stroke={up ? "#30d158" : "#ff453a"} strokeWidth={1.6} />
     </svg>
   );
 }
@@ -265,14 +265,14 @@ function EquityCurve({ points }: { points: number[] }) {
 function Bars({ values, labels }: { values: number[]; labels: string[] }) {
   const max = Math.max(1, ...values.map(Math.abs));
   return (
-    <div className="flex h-16 items-center gap-1 rounded bg-[var(--bg)] px-2">
+    <div className="flex h-16 items-center gap-1 rounded-lg bg-[var(--bg)] px-2">
       {values.map((v, i) => (
         <div key={i} className="flex h-full flex-1 flex-col items-center justify-center" title={`${labels[i]}: ${money(v, true)}`}>
           <div className="flex h-6 w-full items-end justify-center">
-            {v > 0 && <div className="w-3 rounded-t bg-[#089981]" style={{ height: `${(v / max) * 100}%` }} />}
+            {v > 0 && <div className="w-3 rounded-t bg-[#30d158]" style={{ height: `${(v / max) * 100}%` }} />}
           </div>
           <div className="flex h-6 w-full items-start justify-center">
-            {v < 0 && <div className="w-3 rounded-b bg-[#f23645]" style={{ height: `${(-v / max) * 100}%` }} />}
+            {v < 0 && <div className="w-3 rounded-b bg-[#ff453a]" style={{ height: `${(-v / max) * 100}%` }} />}
           </div>
           <span className="text-[9px] text-[var(--muted)]">{labels[i]}</span>
         </div>
@@ -338,7 +338,7 @@ function SmallButton({
     <button
       title={title}
       onClick={onClick}
-      className={`rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--hover)] ${danger ? "hover:text-[#ff8a8a]" : ""}`}
+      className={`rounded-lg border border-[var(--border)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--hover)] ${danger ? "hover:text-[#ff6961]" : ""}`}
     >
       {children}
     </button>

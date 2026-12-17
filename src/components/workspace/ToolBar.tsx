@@ -151,7 +151,7 @@ function ToolButton({
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className={`tool-btn relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-30 disabled:hover:bg-transparent ${
+      className={`tool-btn relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-30 disabled:hover:bg-transparent ${
         active ? "tool-active text-[var(--accent)]" : "text-[var(--muted)]"
       }`}
     >
