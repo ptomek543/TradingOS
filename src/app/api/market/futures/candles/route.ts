@@ -1,19 +1,20 @@
 import type { NextRequest } from "next/server";
 import { isInterval } from "@/lib/market/types";
-import { UnsupportedIntervalError, getFuturesCandles } from "@/lib/market/yahoo.server";
+import { UnsupportedIntervalError, getFuturesRange } from "@/lib/market/yahoo.server";
 
-/** GET /api/market/futures/candles?symbol=NQ1!&interval=1m[&since=unixSeconds] */
+/** GET /api/market/futures/candles?symbol=NQ1!&interval=5m&from=unixSeconds&to=unixSeconds */
 export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const symbol = p.get("symbol") ?? "";
   const interval = p.get("interval") ?? "";
-  const since = Number(p.get("since")) || undefined;
+  const from = Number(p.get("from"));
+  const to = Number(p.get("to"));
 
-  if (!/^[A-Z0-9]{1,6}1!$/.test(symbol) || !isInterval(interval)) {
-    return Response.json({ error: "Bad symbol or interval" }, { status: 400 });
+  if (!/^[A-Z0-9]{1,6}1!$/.test(symbol) || !isInterval(interval) || !(from > 0) || !(to > from)) {
+    return Response.json({ error: "Bad symbol, interval or date range" }, { status: 400 });
   }
   try {
-    return Response.json(await getFuturesCandles(symbol, interval, since));
+    return Response.json(await getFuturesRange(symbol, interval, from, to));
   } catch (e) {
     const unsupported = e instanceof UnsupportedIntervalError;
     return Response.json(

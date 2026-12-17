@@ -305,9 +305,13 @@ const GRID_ICONS: Record<GridKind, string> = { "1": "▢", "2v": "◫", "2h": "�
 export function LayoutMenu({
   grid,
   crosshairSync,
+  intervalSync,
+  timeSync,
   saved,
   onGrid,
   onCrosshairSync,
+  onIntervalSync,
+  onTimeSync,
   onSave,
   onLoad,
   onRename,
@@ -315,9 +319,13 @@ export function LayoutMenu({
 }: {
   grid: GridKind;
   crosshairSync: boolean;
+  intervalSync: boolean;
+  timeSync: boolean;
   saved: SavedLayout[];
   onGrid: (g: GridKind) => void;
   onCrosshairSync: (on: boolean) => void;
+  onIntervalSync: (on: boolean) => void;
+  onTimeSync: (on: boolean) => void;
   onSave: (name: string) => void;
   onLoad: (l: SavedLayout) => void;
   onRename: (id: string, name: string) => void;
@@ -345,15 +353,19 @@ export function LayoutMenu({
               </button>
             ))}
           </div>
-          <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[var(--muted)]">
-            <input
-              type="checkbox"
-              checked={crosshairSync}
-              onChange={(e) => onCrosshairSync(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            Sync crosshair between charts
-          </label>
+          <MenuHeader>Sync between charts</MenuHeader>
+          {(
+            [
+              [intervalSync, onIntervalSync, "Timeframe", "Changing one chart's timeframe changes them all"],
+              [timeSync, onTimeSync, "Time (scroll)", "Scrolling one chart scrolls the others to the same dates"],
+              [crosshairSync, onCrosshairSync, "Crosshair", "Show the crosshair on every chart"],
+            ] as const
+          ).map(([on, set, label, hint]) => (
+            <label key={label} title={hint} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[var(--muted)]">
+              <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="accent-[var(--accent)]" />
+              {label}
+            </label>
+          ))}
 
           <div className="mx-3 my-1.5 border-t border-[var(--border)]" />
           <MenuHeader>Saved layouts</MenuHeader>

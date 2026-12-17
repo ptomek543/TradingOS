@@ -28,20 +28,28 @@ export const GRIDS: { value: GridKind; label: string; count: number }[] = [
 export type Layout = {
   grid: GridKind;
   cells: ChartCell[];
-  /** The chart the top bar, watchlist, Stochastics and replay act on. */
+  /** The chart the top bar, order ticket and indicators act on. */
   active: number;
   /** Move the crosshair on all charts together. */
   crosshairSync: boolean;
+  /** All charts use the same timeframe. */
+  intervalSync: boolean;
+  /** Scrolling one chart scrolls the others to the same dates. */
+  timeSync: boolean;
 };
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-export function defaultLayout(): Layout {
+export function defaultLayout(symbols: string[] = ["NQ1!"], interval: Interval = "15m"): Layout {
+  const count = Math.min(4, Math.max(1, symbols.length));
+  const grid: GridKind = count === 1 ? "1" : count === 2 ? "2v" : count === 3 ? "3" : "4";
   return {
-    grid: "1",
-    cells: [{ id: "c1", symbol: "BTCUSDT", interval: "1h", chartType: "candles" }],
+    grid,
+    cells: symbols.slice(0, count).map((symbol) => ({ id: newId(), symbol, interval, chartType: "candles" })),
     active: 0,
     crosshairSync: true,
+    intervalSync: true,
+    timeSync: true,
   };
 }
 
@@ -54,7 +62,7 @@ export function setGrid(layout: Layout, grid: GridKind): Layout {
   return { ...layout, grid, cells, active: Math.min(layout.active, count - 1) };
 }
 
-/** A named snapshot of the workspace (charts and Stochastics), like TradingView's layouts. */
+/** A named snapshot of the charts (and indicators), like TradingView's layouts. */
 export type SavedLayout = {
   id: string;
   name: string;

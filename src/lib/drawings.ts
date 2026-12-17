@@ -77,8 +77,6 @@ export const TOOL_GROUPS: { id: string; label: string; tools: DrawTool[] }[] = [
 
 export const toolInfo = (tool: DrawTool) => TOOLS.find((t) => t.id === tool)!;
 
-/** Tools an alert can follow (crossing the line). */
-export const ALERTABLE: DrawTool[] = ["hline", "hray", "trendline", "ray"];
 
 const base: DrawStyle = {
   color: "#2962ff",

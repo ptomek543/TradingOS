@@ -48,14 +48,13 @@ export function normalizeInterval(iv: Interval): Interval {
 
 /** The timeframe menu, grouped like TradingView's. */
 export const INTERVAL_GROUPS: { label: string; intervals: Interval[] }[] = [
-  { label: "Seconds", intervals: ["1s", "5s", "10s", "15s", "30s"] },
   { label: "Minutes", intervals: ["1m", "2m", "3m", "5m", "10m", "15m", "30m", "45m"] },
   { label: "Hours", intervals: ["1h", "2h", "3h", "4h"] },
   { label: "Days", intervals: ["1d", "1w"] },
 ];
 
 /** Shown as buttons in the top bar until the user changes them. */
-export const DEFAULT_FAVORITE_INTERVALS: Interval[] = ["5s", "15s", "1m", "5m", "15m", "1h", "4h", "1d", "1w"];
+export const DEFAULT_FAVORITE_INTERVALS: Interval[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
 /** Length of a sub-minute interval in seconds, or null for minute-and-up intervals. */
 export function secondsOf(interval: Interval): number | null {

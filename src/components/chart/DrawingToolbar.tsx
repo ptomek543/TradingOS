@@ -1,14 +1,15 @@
 "use client";
 
 import { ColorInput, Select } from "@/components/ui/controls";
-import { ALERTABLE, toolInfo, type DrawStyle, type Drawing, type LineStyleName } from "@/lib/drawings";
+import { toolInfo, type DrawStyle, type Drawing, type LineStyleName } from "@/lib/drawings";
 
 type Props = {
   drawing: Drawing;
   onChange: (patch: Partial<Drawing>) => void;
   onDelete: () => void;
   /** Lines only: create a price alert that follows this drawing. */
-  onAlert?: () => void;
+  /** Long/short position: open the order ticket filled from it. */
+  onPlaceOrder?: () => void;
 };
 
 const WIDTHS = [1, 2, 3, 4].map((w) => ({ value: w as DrawStyle["width"], label: `${w}px` }));
@@ -20,7 +21,7 @@ const LINE_STYLES: { value: LineStyleName; label: string }[] = [
 const FONT_SIZES = [10, 12, 14, 16, 20, 24, 28, 36].map((s) => ({ value: s, label: `${s}` }));
 
 /** Floating style bar for the selected drawing (like TradingView's). */
-export function DrawingToolbar({ drawing, onChange, onDelete, onAlert }: Props) {
+export function DrawingToolbar({ drawing, onChange, onDelete, onPlaceOrder }: Props) {
   const s = drawing.style;
   const style = (patch: Partial<DrawStyle>) => onChange({ style: { ...s, ...patch } });
   const tool = drawing.tool;
@@ -96,13 +97,13 @@ export function DrawingToolbar({ drawing, onChange, onDelete, onAlert }: Props) 
         </>
       )}
 
-      {onAlert && ALERTABLE.includes(tool) && (
+      {onPlaceOrder && position && (
         <button
-          title="Add an alert when price crosses this line"
-          onClick={onAlert}
-          className="flex h-8 items-center gap-1 rounded px-2 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+          title="Open the order ticket with this entry, stop and target"
+          onClick={onPlaceOrder}
+          className="flex h-8 items-center gap-1 rounded bg-[var(--accent)] px-2.5 text-sm font-medium text-white hover:brightness-110"
         >
-          ⏰ Alert
+          Place order
         </button>
       )}
 

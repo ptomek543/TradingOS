@@ -1,8 +1,10 @@
-import { bucketize, intervalSeconds, normalizeInterval, type Candle, type Interval } from "./types";
+import { bucketizeFor } from "./sessions";
+import { intervalLabel, intervalSeconds, normalizeInterval, type Candle, type Interval } from "./types";
 
 /**
- * CME futures from Yahoo Finance's public chart endpoint: free, no key,
- * delayed ~10 minutes (CME's rule for free data), 1-minute bars at the finest.
+ * CME futures history from Yahoo Finance's public chart endpoint: free, no
+ * key. 1-minute bars go back 30 days, 5–30 minute bars 60 days, hourly bars
+ * 2 years, daily bars decades.
  * Called from our own API routes because Yahoo blocks browser (CORS) requests.
  */
 const BASE = "https://query1.finance.yahoo.com/v8/finance/chart";
@@ -13,22 +15,18 @@ export function toYahooSymbol(symbol: string) {
 }
 
 /**
- * Yahoo's own bar sizes and how much history to ask for. Other timeframes are
- * built from the largest of these that divides them (4h from 60m, 45m from 15m).
+ * Yahoo's own bar sizes. Other timeframes are built from the largest of these
+ * that divides them (4h from 60m, 45m from 15m, weeks from days).
  */
-const BASES: { sec: number; interval: string; range: string }[] = [
-  { sec: 604800, interval: "1wk", range: "10y" },
-  { sec: 86400, interval: "1d", range: "10y" },
-  { sec: 3600, interval: "60m", range: "2y" },
-  { sec: 1800, interval: "30m", range: "1mo" },
-  { sec: 900, interval: "15m", range: "1mo" },
-  { sec: 300, interval: "5m", range: "1mo" },
-  { sec: 120, interval: "2m", range: "1mo" },
-  { sec: 60, interval: "1m", range: "5d" },
+const BASES: { sec: number; interval: string }[] = [
+  { sec: 86400, interval: "1d" },
+  { sec: 3600, interval: "60m" },
+  { sec: 1800, interval: "30m" },
+  { sec: 900, interval: "15m" },
+  { sec: 300, interval: "5m" },
+  { sec: 120, interval: "2m" },
+  { sec: 60, interval: "1m" },
 ];
-
-/** Shorter history where it's plenty, to keep responses small. */
-const RANGE_OVERRIDE: Record<string, string> = { "1h": "6mo", "1d": "5y" };
 
 export class UnsupportedIntervalError extends Error {}
 
@@ -92,33 +90,66 @@ function toCandles(r: ChartResult, step: number): Candle[] {
   return out;
 }
 
+const DAY = 86400;
+/** How far back Yahoo keeps each intraday bar size, and how much one request may span. */
+const LIMITS: Record<string, { maxAge: number; perRequest: number }> = {
+  "1m": { maxAge: 29.5 * DAY, perRequest: 7 * DAY },
+  "2m": { maxAge: 59.5 * DAY, perRequest: 60 * DAY },
+  "5m": { maxAge: 59.5 * DAY, perRequest: 60 * DAY },
+  "15m": { maxAge: 59.5 * DAY, perRequest: 60 * DAY },
+  "30m": { maxAge: 59.5 * DAY, perRequest: 60 * DAY },
+  "60m": { maxAge: 729 * DAY, perRequest: 729 * DAY },
+};
+
+/** Bar sizes the free data has for `from` (unix seconds), finest first. */
+export function availableBases(from: number) {
+  const now = Date.now() / 1000;
+  return BASES.filter((b) => !LIMITS[b.interval] || from >= now - LIMITS[b.interval].maxAge).reverse();
+}
+
 /**
- * Bars for a futures symbol. With `since` (unix seconds), only bars from
- * then on: used for cheap polling of the newest bars.
+ * Bars of a futures symbol between `from` and `to` (unix seconds), built from
+ * the largest Yahoo bar size that divides `interval` and goes back that far.
  */
-export async function getFuturesCandles(symbol: string, interval: Interval, since?: number) {
+export async function getFuturesRange(symbol: string, interval: Interval, from: number, to: number) {
   const iv = normalizeInterval(interval);
   const size = intervalSeconds(iv);
-  const base = BASES.find((b) => size % b.sec === 0);
-  if (!base) throw new UnsupportedIntervalError("Futures data starts at 1-minute bars.");
-
-  const params: Record<string, string> = { interval: base.interval, includePrePost: "true" };
-  if (since) {
-    // Start a full bar back so the newest (possibly partial) bar is rebuilt whole.
-    params.period1 = String(since - size - 60);
-    params.period2 = String(Math.floor(Date.now() / 1000) + 60);
-  } else {
-    params.range = RANGE_OVERRIDE[iv] ?? base.range;
+  const now = Math.floor(Date.now() / 1000);
+  to = Math.min(to, now + 60);
+  if (to <= from) return [];
+  const base = availableBases(from)
+    .reverse()
+    .find((b) => size % b.sec === 0);
+  if (!base) {
+    const finest = availableBases(from)[0];
+    throw new UnsupportedIntervalError(
+      `The free futures data has no ${intervalLabel(iv)} bars that far back. ` +
+        `For this date pick ${intervalLabel(finest ? secToInterval(finest.sec) : "1d")} or higher.`,
+    );
   }
-  const candles = toCandles(await fetchChart(toYahooSymbol(symbol), params), base.sec);
-  return size === base.sec ? candles : bucketize(candles, iv);
+  const span = LIMITS[base.interval]?.perRequest ?? to - from;
+  const windows: [number, number][] = [];
+  for (let a = from; a < to; a += span) windows.push([a, Math.min(to, a + span)]);
+  const parts = await Promise.all(
+    windows.map(([a, b]) =>
+      fetchChart(toYahooSymbol(symbol), {
+        interval: base.interval,
+        includePrePost: "true",
+        period1: String(Math.floor(a)),
+        period2: String(Math.ceil(b)),
+      })
+        .then((r) => toCandles(r, base.sec))
+        .catch((e: unknown) => {
+          // A window with no trading (a holiday weekend) comes back as an error.
+          if (e instanceof Error && /no data/i.test(e.message)) return [];
+          throw e;
+        }),
+    ),
+  );
+  const byTime = new Map<number, Candle>();
+  for (const part of parts) for (const c of part) if (c.time >= from && c.time < to) byTime.set(c.time, c);
+  const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
+  return bucketizeFor(symbol, candles, iv);
 }
 
-export type FuturesQuote = { symbol: string; lastPrice: number; changePercent: number };
-
-export async function getFuturesQuote(symbol: string): Promise<FuturesQuote> {
-  const r = await fetchChart(toYahooSymbol(symbol), { interval: "1d", range: "1d" });
-  const last = r.meta.regularMarketPrice ?? 0;
-  const prev = r.meta.chartPreviousClose ?? r.meta.previousClose ?? 0;
-  return { symbol, lastPrice: last, changePercent: prev ? ((last - prev) / prev) * 100 : 0 };
-}
+const secToInterval = (sec: number) => normalizeInterval(`${sec / 60}m`);

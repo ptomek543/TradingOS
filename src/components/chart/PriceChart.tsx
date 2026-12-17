@@ -9,10 +9,8 @@ import {
   CrosshairMode,
   HistogramSeries,
   LineSeries,
-  LineStyle,
   createChart,
   type IChartApi,
-  type IPriceLine,
   type ISeriesApi,
   type SeriesType,
   type UTCTimestamp,
@@ -20,12 +18,12 @@ import {
 import type { DrawStyle, DrawTool, Drawing, MagnetMode } from "@/lib/drawings";
 import type { ChartType } from "@/lib/layout";
 import type { BarFeed, ChartLink, FeedEvent, FeedNotice } from "@/lib/market/feed";
-import { intervalSeconds, secondsOf, type Candle, type Interval } from "@/lib/market/types";
+import { intervalSeconds, type Candle, type Interval } from "@/lib/market/types";
 import type { Theme } from "@/lib/settings";
 import { chartTime } from "@/lib/time";
-import { Countdown } from "./Countdown";
 import { DrawingLayer } from "./DrawingLayer";
 import { DrawingToolbar } from "./DrawingToolbar";
+import { TradeLines, type TradeLine, type TradeLineEvents } from "./TradeLines";
 import { chartOptions, initialRange, rangesEqual } from "./chartShared";
 
 type Props = {
@@ -34,9 +32,11 @@ type Props = {
   link: ChartLink;
   /** This chart is the one the Stochastics split follows (the active chart). */
   linked: boolean;
-  /** Crosshair link shared by all charts in the grid. */
+  /** Crosshair / time link shared by all charts in the grid. */
   crossLink: ChartLink;
   crossSync: boolean;
+  /** Scroll the other charts in the grid to the same dates. */
+  timeSync: boolean;
   /** Scroll/zoom together with the Stochastics split. */
   sync: boolean;
   notice: FeedNotice;
@@ -53,16 +53,17 @@ type Props = {
   onToolStyleChange: (tool: DrawTool, style: DrawStyle) => void;
   /** The bar under the crosshair, or the newest bar. */
   onBar?: (c: Candle | null) => void;
-  /** Prices of active alerts on this symbol, drawn as lines. */
-  alertPrices: number[];
-  onAlertForDrawing: (drawingId: string) => void;
-  /** Bar replay start picking: the next click on the chart picks a time. */
-  onPickTime: ((time: number) => void) | null;
+  /** Trades and orders on this symbol. */
+  tradeLines: TradeLine[];
+  tradeLineEvents: TradeLineEvents;
+  /** Right-click at a price (for limit / stop orders). */
+  onContextMenu: (price: number, x: number, y: number) => void;
+  /** "Place order" from a long/short position drawing. */
+  onPositionOrder: (d: Drawing) => void;
 };
 
 type MainSeries = ISeriesApi<SeriesType>;
 const CLEAR = "rgba(0,0,0,0)";
-const ALERT_COLOR = "#f7a600";
 
 export function PriceChart(props: Props) {
   const { feed, link, crossLink, theme, chartType, drawings, tool, toolStyle, stayInDrawingMode, magnet } = props;
@@ -71,10 +72,8 @@ export function PriceChart(props: Props) {
   const mainRef = useRef<{ type: ChartType; series: MainSeries } | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const layerRef = useRef<DrawingLayer | null>(null);
-  const countdownRef = useRef<Countdown | null>(null);
-  const alertLinesRef = useRef<IPriceLine[]>([]);
+  const linesRef = useRef<TradeLines | null>(null);
   const remountRef = useRef<(type: ChartType) => void>(() => {});
-  const redrawAlertsRef = useRef<() => void>(() => {});
   const propsRef = useRef(props);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -112,55 +111,31 @@ export function PriceChart(props: Props) {
         onToolDone: () => propsRef.current.onToolDone(),
       },
     );
-    const countdown = new Countdown(
-      () => feed.data.at(-1),
-      () => feed.interval,
-      () => {
-        const t = propsRef.current.theme;
-        const last = feed.data.at(-1);
-        return { back: last && last.close < last.open ? t.downColor : t.upColor, text: "#ffffff" };
-      },
-    );
+    const lines = new TradeLines(chart, () => mainRef.current?.series ?? null, el, {
+      onDrag: (...args) => propsRef.current.tradeLineEvents.onDrag(...args),
+      onClose: (line) => propsRef.current.tradeLineEvents.onClose(line),
+      preview: (...args) => propsRef.current.tradeLineEvents.preview(...args),
+    });
 
     chartRef.current = chart;
     volumeRef.current = volume;
     layerRef.current = layer;
-    countdownRef.current = countdown;
-
-    const drawAlertLines = () => {
-      const main = mainRef.current;
-      if (!main) return;
-      for (const l of alertLinesRef.current) main.series.removePriceLine(l);
-      alertLinesRef.current = propsRef.current.alertPrices.map((price) =>
-        main.series.createPriceLine({
-          price,
-          color: ALERT_COLOR,
-          lineWidth: 1,
-          lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: "⏰",
-        }),
-      );
-    };
+    linesRef.current = lines;
+    lines.setLines(propsRef.current.tradeLines);
 
     const mountSeries = (type: ChartType) => {
       const old = mainRef.current;
       if (old) {
         old.series.detachPrimitive(layer);
-        old.series.detachPrimitive(countdown);
-        alertLinesRef.current = [];
         chart.removeSeries(old.series);
       }
       const series = addMain(chart, type);
       series.attachPrimitive(layer);
-      series.attachPrimitive(countdown);
       mainRef.current = { type, series };
       styleMain(type, series, propsRef.current.theme);
       series.setData(toItems(type, feed.data, propsRef.current.theme, feed.interval));
-      drawAlertLines();
     };
     remountRef.current = mountSeries;
-    redrawAlertsRef.current = drawAlertLines;
     mountSeries(propsRef.current.chartType);
 
     let hovering = false;
@@ -169,7 +144,6 @@ export function PriceChart(props: Props) {
       if (!main) return;
       const t = propsRef.current.theme;
       if (e.type === "reset") {
-        chart.applyOptions({ timeScale: { secondsVisible: secondsOf(feed.interval) !== null } });
         main.series.setData(toItems(main.type, feed.data, t, feed.interval));
         volume.setData(feed.data.map((c) => toVolume(c, t, feed.interval)));
         const range = initialRange(feed.data.length);
@@ -202,6 +176,47 @@ export function PriceChart(props: Props) {
       if (!cur || !rangesEqual(cur, r)) chart.timeScale().setVisibleLogicalRange(r);
     });
 
+    // Grid time sync: scroll the other charts to the same dates (by bar times, as charts differ).
+    let applyingTime = false;
+    const visibleTimes = () => {
+      const r = chart.timeScale().getVisibleLogicalRange();
+      if (!r || !feed.data.length) return null;
+      const at = (i: number) => {
+        const n = feed.data.length;
+        const j = Math.min(n - 1, Math.max(0, Math.round(i)));
+        return feed.data[j].time + (Math.round(i) - j) * intervalSeconds(feed.interval);
+      };
+      return { from: at(r.from), to: at(r.to) };
+    };
+    // Only the user's own scrolling and zooming is shared, not resets after new bars load.
+    let userAt = 0;
+    const touched = () => (userAt = Date.now());
+    const dragged = (e: MouseEvent) => e.buttons && touched();
+    el.addEventListener("wheel", touched, { passive: true });
+    el.addEventListener("mousedown", touched);
+    el.addEventListener("mousemove", dragged);
+    el.addEventListener("touchstart", touched, { passive: true });
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      if (applyingTime || !propsRef.current.timeSync || Date.now() - userAt > 1000) return;
+      const t = visibleTimes();
+      if (t) crossLink.publishTimeRange(t, chart);
+    });
+    const stopTime = crossLink.onTimeRange((r, source) => {
+      if (source === chart || !propsRef.current.timeSync || !feed.data.length) return;
+      const size = intervalSeconds(feed.interval);
+      const idx = (t: number) => {
+        const i = barAtOrBefore(feed.data, t);
+        const last = feed.data.length - 1;
+        if (i >= last) return last + (t - feed.data[last].time) / size;
+        return Math.max(0, i);
+      };
+      const next = { from: idx(r.from), to: idx(r.to) };
+      if (next.to - next.from < 5) return;
+      applyingTime = true;
+      chart.timeScale().setVisibleLogicalRange(next);
+      applyingTime = false;
+    });
+
     chart.subscribeCrosshairMove((param) => {
       // Chart times are shifted into the display time zone: find the bar by index instead.
       const bar = typeof param.time === "number" && param.logical !== undefined ? feed.data[Math.round(param.logical)] : undefined;
@@ -229,31 +244,40 @@ export function PriceChart(props: Props) {
       if (source !== chart && propsRef.current.crossSync) showHover(time);
     });
 
-    // Bar replay: pick the start by clicking.
-    chart.subscribeClick((param) => {
-      const pick = propsRef.current.onPickTime;
-      const bar = param.logical === undefined ? undefined : feed.data[Math.round(param.logical)];
-      if (pick && bar) pick(bar.time);
-    });
+    // Right-click at a price: limit / stop orders there.
+    const onContext = (e: MouseEvent) => {
+      const box = el.getBoundingClientRect();
+      const y = e.clientY - box.top;
+      const x = e.clientX - box.left;
+      if (x > chart.timeScale().width()) return; // the price scale
+      const price = mainRef.current?.series.coordinateToPrice(y);
+      if (price === null || price === undefined) return;
+      e.preventDefault();
+      propsRef.current.onContextMenu(Number(price), e.clientX, e.clientY);
+    };
+    el.addEventListener("contextmenu", onContext);
 
     return () => {
       stopFeed();
       stopRange();
+      stopTime();
       stopHover();
       stopCross();
+      el.removeEventListener("contextmenu", onContext);
+      el.removeEventListener("wheel", touched);
+      el.removeEventListener("mousedown", touched);
+      el.removeEventListener("mousemove", dragged);
+      el.removeEventListener("touchstart", touched);
       layer.destroy();
-      // Detach first: the countdown's timer would keep repainting a removed chart.
-      mainRef.current?.series.detachPrimitive(countdown);
+      lines.destroy();
       mainRef.current?.series.detachPrimitive(layer);
       chart.remove();
       chartRef.current = null;
       mainRef.current = null;
       volumeRef.current = null;
       layerRef.current = null;
-      countdownRef.current = null;
-      alertLinesRef.current = [];
+      linesRef.current = null;
       remountRef.current = () => {};
-      redrawAlertsRef.current = () => {};
     };
   }, [feed, link, crossLink]);
 
@@ -273,7 +297,6 @@ export function PriceChart(props: Props) {
     main.series.setData(toItems(main.type, feed.data, theme, feed.interval));
     volumeRef.current?.applyOptions({ visible: theme.showVolume });
     volumeRef.current?.setData(feed.data.map((c) => toVolume(c, theme, feed.interval)));
-    if (countdownRef.current) countdownRef.current.enabled = theme.countdown && feed.live;
   }, [theme, feed]);
 
   // Drawings, tool, magnet.
@@ -290,24 +313,10 @@ export function PriceChart(props: Props) {
     if (layerRef.current) layerRef.current.magnet = magnet;
   }, [magnet]);
 
-  // Alert lines.
-  const alertKey = props.alertPrices.join(",");
+  // Trade and order lines.
   useEffect(() => {
-    redrawAlertsRef.current();
-  }, [alertKey]);
-
-  // Replay start picking: the drawing layer steps aside and the crosshair becomes a marker.
-  const picking = props.onPickTime !== null;
-  useEffect(() => {
-    if (layerRef.current) layerRef.current.enabled = !picking;
-    chartRef.current?.applyOptions({
-      crosshair: {
-        vertLine: picking
-          ? { color: theme.accent, width: 2, style: LineStyle.Solid, labelBackgroundColor: theme.accent }
-          : { color: "#9598a1", width: 1, style: LineStyle.LargeDashed, labelBackgroundColor: "#131722" },
-      },
-    });
-  }, [picking, theme.accent, feed]);
+    linesRef.current?.setLines(props.tradeLines);
+  }, [props.tradeLines]);
 
   const selected = drawings.find((d) => d.id === selectedId) ?? null;
 
@@ -323,7 +332,7 @@ export function PriceChart(props: Props) {
             if (patch.style) props.onToolStyleChange(selected.tool, patch.style);
           }}
           onDelete={() => layerRef.current?.deleteDrawing(selected.id)}
-          onAlert={() => props.onAlertForDrawing(selected.id)}
+          onPlaceOrder={() => props.onPositionOrder(selected)}
         />
       )}
 

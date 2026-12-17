@@ -1,8 +1,8 @@
-import { binance } from "./binance";
-import { futures, isFutures } from "./futures";
-import type { MarketDataProvider } from "./types";
+import { getCryptoRange } from "./binance";
+import { getFuturesRange, isFutures } from "./futures";
+import type { Candle, Interval } from "./types";
 
-/** Picks the data source for a symbol. */
-export function providerFor(symbol: string): MarketDataProvider {
-  return isFutures(symbol) ? futures : binance;
+/** Historical bars of any symbol between `from` and `to` (unix seconds). */
+export function fetchRange(symbol: string, interval: Interval, from: number, to: number): Promise<Candle[]> {
+  return isFutures(symbol) ? getFuturesRange(symbol, interval, from, to) : getCryptoRange(symbol, interval, from, to);
 }
